@@ -2389,6 +2389,9 @@ body.layout-resizing * {
 
 .load-buttons button:first-child:hover { border-color: var(--ember); color: var(--ember); }
 .load-buttons button:last-child:hover { border-color: var(--glacier); color: var(--glacier); }
+.load-buttons button.ai-analysis-button { width: 34px; color: #8bd9b5; border-color: #315746; }
+.load-buttons button.ai-analysis-button:hover { border-color: #8bd9b5; color: #b7f5d6; }
+.load-buttons button.ai-analysis-button:disabled { opacity: 0.55; cursor: wait; }
 
 .empty-library {
   position: absolute;
