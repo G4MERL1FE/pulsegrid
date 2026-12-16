@@ -2283,11 +2283,27 @@ function completeAnalysis(track, result) {
   });
 
   savePersistentState();
+  void persistLibraryAnalysis(track);
   renderLibrary();
   renderSetlist();
   setAnalysisStatus(`${track.analysisPhase} · ${track.bpm.toFixed(1)} BPM · ${track.camelot}`, false);
   toast("bass-set-maker analysis ready", `${track.title} · ${track.bpm.toFixed(1)} BPM · ${track.camelot} · ${track.analysisPhase}`);
   setTimeout(runNextAnalysis, 20);
+}
+
+async function persistLibraryAnalysis(track) {
+  try {
+    const response = await fetch(`/api/library/${encodeURIComponent(track.id)}/analysis`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ analysis: track.bassAnalysis, peaks: Array.from(track.peaks || []) }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.ok) throw new Error(payload.error || `Saving analysis returned ${response.status}`);
+  } catch (error) {
+    console.warn(`Could not save analysis for ${track.title}`, error);
+    toast("Analysis completed but not saved", `${track.title} will need analysis again after a restart.`, "error");
+  }
 }
 
 function failActiveAnalysis(message) {
@@ -2710,11 +2726,11 @@ function replaceSetMoment(index, trackId) {
 }
 
 async function rebuildEditedSet(trackIds, actionLabel) {
-  if (state.setAuto.active || state.setEdit.busy || !trackIds.length) return;
+  if (state.setAuto.active || state.setEdit.busy || !trackIds.length) return false;
   const tracks = trackIds.map((id) => state.tracks.find((track) => track.id === id)).filter(Boolean);
   if (tracks.length !== trackIds.length || tracks.some((track) => !track.cueReady || !track.bassAnalysis)) {
     toast("Tracklist edit rejected", "Every replacement must finish structure analysis first.", "error");
-    return;
+    return false;
   }
   const parsed = state.setPlan?.parsed || parseSetRequest();
   const basePlan = state.setPlan;
@@ -2747,7 +2763,7 @@ async function rebuildEditedSet(trackIds, actionLabel) {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.ok) throw new Error(payload.error || `Set planner returned ${response.status}`);
-    if (requestId !== state.setEdit.requestId || Number(payload.clientRevision) !== requestId || state.setPlan !== basePlan) return;
+    if (requestId !== state.setEdit.requestId || Number(payload.clientRevision) !== requestId || state.setPlan !== basePlan) return false;
     cancelPlanTransitionAudits(basePlan);
     invalidateSmartCueOverridesForAdjacency(oldIds, rawPlanTrackIds(payload.plan));
     state.setAudit = payload.audit;
@@ -2755,10 +2771,12 @@ async function rebuildEditedSet(trackIds, actionLabel) {
     resetSetAutoState("IDLE");
     const reviewCount = Number(payload.audit?.summary?.review || 0) + Number(payload.audit?.summary?.fail || 0);
     toast("Tracklist rebuilt", `${actionLabel} · ${state.setPlan.moments.length} tracks · ${reviewCount ? `${reviewCount} transitions need review` : "audit passed"}`);
+    return true;
   } catch (error) {
-    if (requestId !== state.setEdit.requestId) return;
+    if (requestId !== state.setEdit.requestId) return false;
     console.error(error);
     toast("Tracklist edit failed", error.message || String(error), "error");
+    return false;
   } finally {
     if (requestId === state.setEdit.requestId) {
       state.setEdit.busy = false;
