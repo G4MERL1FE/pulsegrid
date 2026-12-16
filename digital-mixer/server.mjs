@@ -12,6 +12,7 @@ const DATA_ROOT = resolve(ROOT, process.env.PULSEGRID_DATA_DIR || join(APP_ROOT,
 const RUNTIME_ROOT = join(DATA_ROOT, "jobs");
 const LIBRARY_ROOT = join(DATA_ROOT, "library");
 const LIBRARY_INDEX_PATH = join(DATA_ROOT, "library.json");
+const LIBRARY_STATE_PATH = join(DATA_ROOT, "library-state.json");
 const SESSION_TOKEN = String(process.env.PULSEGRID_SESSION_TOKEN || "");
 const SESSION_COOKIE_NAME = "phaseshift_session";
 const DESKTOP_MODE = process.env.PHASESHIFT_DESKTOP === "1";
@@ -131,6 +132,40 @@ async function writeLibraryIndex(records) {
   const temporary = `${LIBRARY_INDEX_PATH}.${randomUUID()}.tmp`;
   await writeFile(temporary, JSON.stringify(records, null, 2), { encoding: "utf8", flag: "wx" });
   await rename(temporary, LIBRARY_INDEX_PATH);
+}
+
+async function readLibraryState() {
+  try {
+    const saved = JSON.parse(await readFile(LIBRARY_STATE_PATH, "utf8"));
+    return {
+      tracks: saved.tracks && typeof saved.tracks === "object" && !Array.isArray(saved.tracks) ? saved.tracks : {},
+      crates: saved.crates && typeof saved.crates === "object" && !Array.isArray(saved.crates) ? saved.crates : {},
+    };
+  } catch (error) {
+    if (error.code === "ENOENT") return { tracks: {}, crates: {} };
+    throw error;
+  }
+}
+
+async function writeLibraryState(req, res) {
+  const body = JSON.parse((await collectBody(req, 10 * 1024 * 1024)).toString("utf8") || "{}");
+  if (!body.tracks || typeof body.tracks !== "object" || Array.isArray(body.tracks)) {
+    throw httpError(400, "Track metadata must be an object.");
+  }
+  if (!body.crates || typeof body.crates !== "object" || Array.isArray(body.crates)) {
+    throw httpError(400, "Crates must be an object.");
+  }
+
+  const crates = {};
+  for (const [name, ids] of Object.entries(body.crates)) {
+    if (typeof name !== "string" || !Array.isArray(ids)) continue;
+    crates[name.slice(0, 120)] = ids.filter((id) => typeof id === "string").slice(0, 10000);
+  }
+  const state = { tracks: body.tracks, crates };
+  const temporary = `${LIBRARY_STATE_PATH}.${randomUUID()}.tmp`;
+  await writeFile(temporary, JSON.stringify(state, null, 2), { encoding: "utf8", flag: "wx" });
+  await rename(temporary, LIBRARY_STATE_PATH);
+  json(res, 200, { ok: true });
 }
 
 async function sha256File(filePath) {
@@ -772,6 +807,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/health") {
       json(res, 200, await health());
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/api/library/state") {
+      json(res, 200, { ok: true, state: await readLibraryState() });
+      return;
+    }
+    if (req.method === "PUT" && url.pathname === "/api/library/state") {
+      await writeLibraryState(req, res);
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/library") {
