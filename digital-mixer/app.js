@@ -2844,7 +2844,7 @@ function renderSetCreationReadiness() {
     if (createButton) { createButton.textContent = "ADD MUSIC"; createButton.disabled = false; }
   } else if (!state.analyzerReady) {
     if (warningTitle) warningTitle.textContent = "ANALYSIS ENGINE OFFLINE";
-    if (warningCopy) warningCopy.textContent = "Start the local analysis service to generate real structure maps. PHASESHIFT will not invent cue points.";
+    if (warningCopy) warningCopy.textContent = "Choose Tools → Set up track analysis, then restart PHASESHIFT. Manual mixing and your library remain available.";
     if (createButton) { createButton.textContent = "ENGINE OFFLINE"; createButton.disabled = true; }
   } else if (analyzing) {
     if (warningTitle) warningTitle.textContent = "BUILDING CUE MAPS";
