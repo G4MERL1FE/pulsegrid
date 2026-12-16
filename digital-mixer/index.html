@@ -57,10 +57,10 @@
             CREATE
           </button>
           <button class="top-button" id="fullscreenButton" title="Toggle full screen">FULL</button>
-          <label class="top-button upload-button" title="Add local audio tracks">
-            <input id="fileInput" type="file" accept="audio/*" multiple hidden />
+          <button class="top-button upload-button" id="topAddTracksButton" type="button" title="Browse your computer and add audio tracks to the library">
             <span class="upload-icon">＋</span> ADD TRACKS
-          </label>
+          </button>
+          <input id="fileInput" type="file" accept="audio/*" multiple hidden />
         </div>
       </header>
 
@@ -96,6 +96,7 @@
               <button class="state-button master-button" data-action="set-master">MASTER</button>
               <button class="state-button sync-button" data-action="sync">SYNC</button>
               <button class="state-button key-sync-button" data-action="key-sync">KEY SYNC</button>
+              <button class="state-button eject-button" data-action="eject" title="Stop playback and unload this deck. The track stays in your library.">EJECT</button>
             </div>
           </header>
 
@@ -342,6 +343,7 @@
               <button class="state-button master-button" data-action="set-master">MASTER</button>
               <button class="state-button sync-button" data-action="sync">SYNC</button>
               <button class="state-button key-sync-button" data-action="key-sync">KEY SYNC</button>
+              <button class="state-button eject-button" data-action="eject" title="Stop playback and unload this deck. The track stays in your library.">EJECT</button>
             </div>
           </header>
 
