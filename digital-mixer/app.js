@@ -388,6 +388,7 @@ class Deck {
     this.slipOperation = null;
     this.syncEnabled = false;
     this.fx.on = false;
+    this.applyFx();
     this.el.classList.remove("has-track", "playing", "loop-active", "slip-active");
     this.el.dataset.audioState = "idle";
     this.bind("title", "NO TRACK LOADED");
@@ -976,6 +977,8 @@ function initializeApp() {
   bindDeckControls(state.decks.B);
   bindMixerControls();
   bindLibraryControls();
+  window.phaseShift?.onAddTracks?.(() => $("#fileInput")?.click());
+  window.phaseShift?.onAddFolder?.(() => $("#folderFileInput")?.click());
   bindSetCreationControls();
   bindGlobalControls();
   initializeKnobs();
