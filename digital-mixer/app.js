@@ -34,6 +34,7 @@ const TAG_COLORS = {
 
 const state = {
   tracks: [],
+  libraryReady: Promise.resolve(),
   decks: {},
   crates: {},
   selectedList: "all",
@@ -362,6 +363,49 @@ class Deck {
 
     if (!track.analyzed && !track.analyzing) queueAnalysis(track);
     if (wasPlaying) this.play();
+  }
+
+  clearTrack({ silent = false } = {}) {
+    if (!this.internalMomentLoad && state.setAuto.active) takeManualControl();
+    if (!this.internalMomentLoad && state.transitionCheck.index >= 0) cancelTransitionCheck();
+    this.momentLoadGeneration += 1;
+    this.pendingMomentLoad = null;
+    this.loadedMomentTrackId = null;
+    this.audio.pause();
+    this.audio.removeAttribute("src");
+    this.audio.load();
+    this.track = null;
+    this.bpm = 0;
+    this.gridOffset = 0;
+    this.tempo = 0;
+    this.bend = 0;
+    this.keyShift = 0;
+    this.mainCue = 0;
+    this.hotCues = Array(8).fill(null);
+    this.memoryCues = [];
+    this.memoryIndex = -1;
+    this.loop = { active: false, start: 0, end: 0, manualIn: null };
+    this.slipOperation = null;
+    this.syncEnabled = false;
+    this.fx.on = false;
+    this.el.classList.remove("has-track", "playing", "loop-active", "slip-active");
+    this.el.dataset.audioState = "idle";
+    this.bind("title", "NO TRACK LOADED");
+    this.bind("artist", "ADD MUSIC TO LIBRARY");
+    this.bind("duration", "00:00");
+    this.bind("bpm", "—");
+    this.bind("jog-bpm", "—");
+    this.bind("tempo", "0.00%");
+    this.bind("tempo-output", "0.00");
+    this.bind("key", "UNKNOWN");
+    this.bind("camelot", "—");
+    this.bind("grid-offset", "OFFSET 0ms");
+    this.bind("grid-state", "EMPTY");
+    this.bind("status", "DECK EMPTY / SELECT A TRACK");
+    this.bind("jog-state", "EMPTY");
+    this.renderHotCues();
+    this.updateControlStates();
+    if (!silent) toast(`Deck ${this.id} cleared`, "Track removed from this deck.");
   }
 
   async play() {
@@ -942,6 +986,7 @@ function initializeApp() {
   setMasterDeck("A", false);
   updateCrossfader();
   checkAnalyzerHealth();
+  state.libraryReady = loadLibraryFromServer();
 
   initializeAudioEngine().catch((error) => {
     document.documentElement.dataset.audioEngine = `error:${error?.name || "unknown"}`;
@@ -1556,7 +1601,7 @@ function preferredRecordingType() {
 }
 
 function bindLibraryControls() {
-  for (const input of [$("#fileInput"), $("#miniFileInput")]) {
+  for (const input of [$("#fileInput"), $("#miniFileInput"), $("#folderFileInput")]) {
     input?.addEventListener("change", () => {
       if (input.files?.length) handleFiles(input.files);
       input.value = "";
@@ -1602,6 +1647,14 @@ function bindLibraryControls() {
     if (!row) return;
     const track = state.tracks.find((item) => item.id === row.dataset.trackId);
     if (!track) return;
+    const removeButton = event.target.closest("button[data-remove-track]");
+    if (removeButton) {
+      event.preventDefault();
+      event.stopPropagation();
+      void removeTrackFromLibrary(track);
+      return;
+    }
+
     state.selectedTrackId = track.id;
 
     const loadButton = event.target.closest("button[data-load-deck]");
@@ -1724,7 +1777,8 @@ function trackRowHtml(track, index) {
       <td class="key-cell">${key}</td>
       <td>${formatClock(track.duration || 0)}</td>
       <td><div class="rating-stars">${rating}</div></td>
-      <td><div class="load-buttons"><button data-load-deck="A">A</button><button data-load-deck="B">B</button></div></td>
+      <td><div class="load-buttons"><button data-load-deck="A" title="Load to Deck A">A</button><button data-load-deck="B" title="Load to Deck B">B</button></div></td>
+      <td><button class="remove-track-button" data-remove-track title="Remove from PHASESHIFT library" aria-label="Remove ${escapeHtml(track.title)} from library">×</button></td>
     </tr>`;
 }
 
@@ -1764,63 +1818,157 @@ function isHarmonicMatch(a, b) {
   return (numberA === numberB && letterA !== letterB) || (letterA === letterB && distance <= 1) || a === b;
 }
 
-function handleFiles(fileList) {
+function createTrackFromLibraryRecord(record, file = null) {
+  const savedAnalysis = record.analysisRecord || null;
+  const analysis = savedAnalysis?.analysis || null;
+  const track = {
+    id: record.id,
+    title: record.title || record.originalName || "Untitled track",
+    artist: record.artist || "Unknown artist",
+    file,
+    fileName: record.originalName || record.fileName || record.title || "track.wav",
+    url: file ? URL.createObjectURL(file) : record.audioUrl,
+    sha256: record.sha256 || "",
+    sizeBytes: Number(record.sizeBytes) || 0,
+    bpm: Number(analysis?.bpm) || null,
+    keyRoot: null,
+    keyMode: null,
+    key: String(analysis?.key || "UNKNOWN").toUpperCase(),
+    camelot: String(analysis?.camelot || "—").toUpperCase(),
+    gridOffset: Number(analysis?.downbeats?.[0] ?? analysis?.beats?.[0]) || 0,
+    duration: Number(analysis?.duration) || 0,
+    tag: "UNANALYZED",
+    rating: 0,
+    energy: Number(analysis?.energy_overall) || 0,
+    color: HOT_CUE_COLORS[state.tracks.length % HOT_CUE_COLORS.length],
+    analyzed: Boolean(analysis),
+    analyzing: false,
+    basicReady: false,
+    cueReady: false,
+    peaks: new Float32Array(savedAnalysis?.peaks || 1500),
+    cuePoints: analysis?.cue_points || null,
+    segments: Array.isArray(analysis?.segments) ? analysis.segments : [],
+    bassAnalysis: analysis ? { ...analysis, ui_track_id: record.id, title: record.title, artist: record.artist } : null,
+    hotCues: analysis ? buildDefaultHotCueLayout(analysis) : Array(8).fill(null),
+    hotCueOverrides: Array(8).fill(false),
+    memoryCues: [],
+    mainCue: 0,
+    dateAdded: Date.parse(record.importedAt) || Date.now(),
+  };
+  if (analysis) {
+    const keyMeta = keyMetadataFromAnalysis(analysis);
+    track.keyRoot = keyMeta.root;
+    track.keyMode = keyMeta.mode;
+    track.basicReady = Boolean(track.bpm && track.camelot !== "—" && track.duration);
+    track.memoryCues = track.hotCues.filter((value) => value != null);
+    track.mainCue = track.hotCues.find((value) => value != null) ?? track.gridOffset;
+    track.tag = analysis.style_hint === "heavy" ? "HEAVY DROP" : analysis.style_hint === "melodic" ? "MELODIC RESET" : track.energy >= 8.7 ? "PEAK TIME" : "GROOVE";
+  }
+  applySavedTrackMeta(track);
+  if (analysis) {
+    track.bassAnalysis = {
+      ...analysis,
+      ui_track_id: track.id,
+      title: track.title,
+      artist: track.artist,
+      bpm: Number(track.bpm) || Number(analysis.bpm) || 0,
+      key: track.key,
+      camelot: track.camelot,
+    };
+    track.cuePoints = track.bassAnalysis.cue_points || {};
+    track.segments = Array.isArray(track.bassAnalysis.segments) ? track.bassAnalysis.segments : [];
+    track.analyzed = true;
+    updateTrackCueReadiness(track);
+  }
+  return track;
+}
+
+async function loadLibraryFromServer() {
+  try {
+    const response = await fetch("/api/library", { cache: "no-store" });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.ok || !Array.isArray(payload.tracks)) {
+      throw new Error(payload.error || `Library service returned ${response.status}`);
+    }
+    const previousIds = new Set(state.tracks.map((track) => track.id));
+    for (const record of payload.tracks) {
+      if (previousIds.has(record.id)) continue;
+      state.tracks.push(createTrackFromLibraryRecord(record));
+    }
+    state.tracks.sort((a, b) => b.dateAdded - a.dateAdded);
+    renderLibrary();
+    renderCustomCrates();
+    renderSetlist();
+    renderSetCreationReadiness();
+    if (state.tracks.length && !state.selectedTrackId) state.selectedTrackId = state.tracks[0].id;
+    if (state.tracks.length) {
+      toast("Music library loaded", `${state.tracks.length} saved track${state.tracks.length === 1 ? "" : "s"} ready.`);
+    }
+    return true;
+  } catch (error) {
+    console.error("Could not load the saved PHASESHIFT library", error);
+    toast("Library unavailable", error.message || "The local music library could not be loaded.", "error");
+    return false;
+  }
+}
+
+async function handleFiles(fileList) {
   const files = [...fileList].filter((file) => file.type.startsWith("audio/") || /\.(wav|mp3|aiff?|m4a|aac|flac|ogg|opus)$/i.test(file.name));
   if (!files.length) {
     toast("No audio files found", "Choose WAV, MP3, AIFF, M4A, FLAC, OGG or Opus files.", "error");
     return;
   }
-
+  await state.libraryReady;
   const added = [];
+  let duplicates = 0;
+  let failed = 0;
+
   for (const file of files) {
-    const id = `local-${hashString(`${file.name}-${file.size}-${file.lastModified}`)}`;
-    if (state.tracks.some((track) => track.id === id)) continue;
-    const parsed = parseFilename(file.name);
-    const track = {
-      id,
-      title: parsed.title,
-      artist: parsed.artist,
-      file,
-      url: URL.createObjectURL(file),
-      bpm: null,
-      keyRoot: null,
-      keyMode: null,
-      key: "UNKNOWN",
-      camelot: "—",
-      gridOffset: 0,
-      duration: 0,
-      tag: "UNANALYZED",
-      rating: 0,
-      energy: 0,
-      color: HOT_CUE_COLORS[state.tracks.length % HOT_CUE_COLORS.length],
-      analyzed: false,
-      analyzing: false,
-      basicReady: false,
-      cueReady: false,
-      peaks: new Float32Array(1500),
-      cuePoints: null,
-      segments: [],
-      bassAnalysis: null,
-      hotCues: Array(8).fill(null),
-      hotCueOverrides: Array(8).fill(false),
-      memoryCues: [],
-      mainCue: 0,
-      dateAdded: Date.now(),
-    };
-    applySavedTrackMeta(track);
-    state.tracks.unshift(track);
-    added.push(track);
+    try {
+      const response = await fetch("/api/library/import", {
+        method: "POST",
+        headers: {
+          "content-type": file.type || "application/octet-stream",
+          "x-file-name": encodeURIComponent(file.name),
+        },
+        body: file,
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok || !payload.track) {
+        throw new Error(payload.error || `Library import returned ${response.status}`);
+      }
+      const record = payload.track;
+      if (state.tracks.some((track) => track.id === record.id)) {
+        duplicates += 1;
+        continue;
+      }
+      const track = createTrackFromLibraryRecord(record, file);
+      state.tracks.unshift(track);
+      added.push(track);
+    } catch (error) {
+      failed += 1;
+      console.error(`Could not import ${file.name}`, error);
+    }
   }
 
   if (!added.length) {
-    toast("Tracks already in library", "Duplicate files were skipped.");
+    if (duplicates) toast("Tracks already in library", `${duplicates} duplicate file${duplicates === 1 ? "" : "s"} skipped.`);
+    if (failed) toast("Some tracks could not be imported", `${failed} file${failed === 1 ? "" : "s"} failed. Check the local library service.`, "error");
     return;
   }
+
   state.selectedTrackId = added[0].id;
   state.selectedList = "all";
+  savePersistentState();
   renderLibrary();
+  renderCustomCrates();
   added.forEach(queueAnalysis);
-  toast(`${added.length} track${added.length > 1 ? "s" : ""} imported`, "bass-set-maker queued BPM, key, structure and cue-map analysis.");
+  const detail = [
+    `${added.length} added`,
+    duplicates ? `${duplicates} duplicate${duplicates === 1 ? "" : "s"} skipped` : "",
+    failed ? `${failed} failed` : "",
+  ].filter(Boolean).join(" · ");
+  toast("Tracks added to library", detail);
 }
 
 function parseFilename(filename) {
@@ -1859,15 +2007,26 @@ async function runNextAnalysis() {
   const track = state.tracks.find((item) => item.id === id);
   if (!track) return runNextAnalysis();
   state.activeAnalysis = id;
+  track.analyzing = true;
   track.analysisPhase = "READ AUDIO";
   setAnalysisStatus(`READ AUDIO · ${track.title}`, true);
   renderLibrary();
 
   try {
-    if (!track.file) throw new Error("The local audio file is no longer available. Upload it again to analyze.");
+    let sourceFile = track.file;
+    if (!sourceFile) {
+      const sourceResponse = await fetch(track.url, { cache: "no-store" });
+      if (!sourceResponse.ok) throw new Error(`Could not read the saved audio file (${sourceResponse.status}).`);
+      sourceFile = await sourceResponse.blob();
+    }
     const context = await initializeAudioEngine();
-    const data = await track.file.arrayBuffer();
+    const data = await sourceFile.arrayBuffer();
     const buffer = await context.decodeAudioData(data.slice(0));
+    if (!state.tracks.includes(track)) {
+      state.activeAnalysis = null;
+      setTimeout(runNextAnalysis, 20);
+      return;
+    }
     const samples = new Float32Array(buffer.getChannelData(0));
     track.duration = buffer.duration;
     track.peaks = computeWaveformPeaks(samples, 1500);
@@ -1878,18 +2037,28 @@ async function runNextAnalysis() {
     const response = await fetch("/api/analyze", {
       method: "POST",
       headers: {
-        "content-type": track.file.type || "application/octet-stream",
-        "x-file-name": encodeURIComponent(track.file.name),
+        "content-type": sourceFile.type || "application/octet-stream",
+        "x-file-name": encodeURIComponent(track.fileName || sourceFile.name || `${track.title}.wav`),
         "x-track-id": track.id,
       },
-      body: track.file,
+      body: sourceFile,
     });
     const payload = await response.json().catch(() => ({}));
+    if (!state.tracks.includes(track)) {
+      state.activeAnalysis = null;
+      setTimeout(runNextAnalysis, 20);
+      return;
+    }
     if (!response.ok || !payload.ok || !payload.analysis) {
       throw new Error(payload.error || `bass-set-maker returned ${response.status}`);
     }
     completeAnalysis(track, { analysis: payload.analysis, duration: buffer.duration, peaks: track.peaks });
   } catch (error) {
+    if (!state.tracks.includes(track)) {
+      if (state.activeAnalysis === track.id) state.activeAnalysis = null;
+      setTimeout(runNextAnalysis, 20);
+      return;
+    }
     console.error(error);
     failActiveAnalysis(error.message || String(error));
   }
@@ -2453,6 +2622,69 @@ function clearSetTracklist({ silent = false } = {}) {
   renderSetCreationReadiness();
   if (!silent) toast("Tracklist cleared", "Set-generated Cue 5 / Cue 8 points were removed; user cues were kept.");
   return true;
+}
+
+async function removeTrackFromLibrary(track) {
+  if (!track || !state.tracks.includes(track)) return;
+  if (state.setAuto.active) {
+    toast("Set is live", "Take manual control before removing a library track.", "error");
+    return;
+  }
+  if (state.setEdit.busy) {
+    toast("Set is being updated", "Wait for the current tracklist change to finish.", "error");
+    return;
+  }
+  const label = `${track.artist} — ${track.title}`;
+  const confirmed = window.confirm(
+    `Remove this track from the PHASESHIFT library?\n\n${label}\n\nThis deletes PHASESHIFT's stored copy, removes it from crates and the current set, and unloads it from both decks. Your original source file on your computer is not changed.`,
+  );
+  if (!confirmed) return;
+
+  if (state.transitionCheck.index >= 0) cancelTransitionCheck();
+  const plannedIds = planTrackIds(state.setPlan);
+  if (plannedIds.includes(track.id)) {
+    const remainingIds = plannedIds.filter((id) => id !== track.id);
+    if (remainingIds.length) {
+      const rebuilt = await rebuildEditedSet(remainingIds, `Removed ${track.title}`);
+      if (!rebuilt) {
+        toast("Track kept in library", "The current set could not be rebuilt safely, so nothing was removed.", "error");
+        return;
+      }
+    } else {
+      clearSetTracklist({ silent: true });
+    }
+  }
+
+  for (const deck of Object.values(state.decks)) {
+    if (deck.track?.id === track.id) deck.clearTrack({ silent: true });
+  }
+
+  try {
+    const response = await fetch(`/api/library/${encodeURIComponent(track.id)}`, { method: "DELETE" });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.ok) {
+      throw new Error(payload.error || `Library removal returned ${response.status}`);
+    }
+  } catch (error) {
+    console.error(error);
+    toast("Track could not be removed", error.message || String(error), "error");
+    return;
+  }
+
+  state.analysisQueue = state.analysisQueue.filter((id) => id !== track.id);
+  state.tracks = state.tracks.filter((item) => item.id !== track.id);
+  for (const [name, ids] of Object.entries(state.crates)) {
+    state.crates[name] = ids.filter((id) => id !== track.id);
+  }
+  delete state.persistedTrackMeta[track.id];
+  if (state.selectedTrackId === track.id) state.selectedTrackId = state.tracks[0]?.id || null;
+  if (track.url?.startsWith("blob:")) URL.revokeObjectURL(track.url);
+  savePersistentState();
+  renderCustomCrates();
+  renderLibrary();
+  renderSetlist();
+  renderSetCreationReadiness();
+  toast("Track removed from library", `${track.title} removed from the library, decks, crates and set.`);
 }
 
 function removeSetMoment(index) {
