@@ -3769,7 +3769,7 @@ input[type="range"] {
   .setlist-panel { height: 360px; }
   .browser-actions button { display: none; }
   .search-box { width: 55%; }
-  .track-table { min-width: 620px; }
+  .track-table { min-width: 740px; }
   .create-workspace { padding: 0; place-items: stretch; }
   .create-console { width: 100%; min-height: 100%; border: 0; border-radius: 0; }
   .create-body { display: block; overflow: auto; max-height: calc(100vh - 128px); }
@@ -3790,4 +3790,53 @@ input[type="range"] {
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
+}
+
+
+/* PHASESHIFT library actions */
+.track-table {
+  min-width: 740px;
+}
+
+.track-table th:nth-child(9) {
+  width: 42px;
+  text-align: center;
+}
+
+.remove-track-button {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  border: 1px solid #343037;
+  border-radius: 3px;
+  background: #111014;
+  color: #8d727a;
+  font-family: var(--font-display);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+
+.remove-track-button:hover,
+.remove-track-button:focus-visible {
+  border-color: rgba(255, 88, 110, 0.7);
+  background: rgba(255, 88, 110, 0.12);
+  color: #ff6578;
+  outline: none;
+}
+
+.remove-col {
+  text-align: center !important;
+}
+
+.folder-upload {
+  border-color: rgba(95, 169, 197, 0.32);
+  color: #8bc6dc;
+}
+
+.folder-upload:hover {
+  border-color: rgba(95, 169, 197, 0.72);
+  color: #b7e5f3;
 }
