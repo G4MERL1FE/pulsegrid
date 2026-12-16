@@ -110,6 +110,26 @@ test("persistent library import, duplicate detection, playback range, analysis a
   assert.equal(importedPayload.track.artist, "Test Artist");
   const trackId = importedPayload.track.id;
 
+  const savedLibraryState = {
+    tracks: {
+      [trackId]: { bpm: 128, rating: 5, tag: "PEAK TIME", hotCues: [12, 48, null] },
+    },
+    crates: {
+      "Weekend Set": [trackId],
+    },
+  };
+  const saveState = await api("/api/library/state", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(savedLibraryState),
+  });
+  assert.equal(saveState.status, 200);
+
+  const readState = await api("/api/library/state");
+  const persistedState = await readState.json();
+  assert.equal(persistedState.state.tracks[trackId].rating, 5);
+  assert.deepEqual(persistedState.state.crates["Weekend Set"], [trackId]);
+
   const duplicate = await api("/api/library/import", {
     method: "POST",
     headers: {
@@ -155,6 +175,12 @@ test("persistent library import, duplicate detection, playback range, analysis a
   assert.equal(removed.status, 200);
   const listAfterRemoval = await api("/api/library");
   assert.equal((await listAfterRemoval.json()).tracks.length, 0);
+
+  const stateAfterRemoval = await api("/api/library/state");
+  const finalState = await stateAfterRemoval.json();
+  assert.equal(finalState.state.tracks[trackId], undefined);
+  assert.deepEqual(finalState.state.crates["Weekend Set"], []);
+
   const missingAudio = await api(importedPayload.track.audioUrl);
   assert.equal(missingAudio.status, 404);
 });
