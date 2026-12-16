@@ -4916,25 +4916,24 @@ function buildPersistentStateSnapshot() {
 }
 
 function savePersistentState() {
-  let snapshot;
-  try {
-    snapshot = buildPersistentStateSnapshot();
-  } catch (error) {
-    console.warn("Could not prepare PHASESHIFT library metadata", error);
-    return;
-  }
-
-  // Keep a best-effort browser copy for local development and legacy migration.
-  try {
-    localStorage.setItem("pulsegrid-meta-v2", JSON.stringify(snapshot));
-  } catch (error) {
-    console.warn("Browser metadata cache is unavailable; using the local library store only.", error);
-  }
-
   // Serialize writes so quick successive cue/crate edits cannot arrive out of order.
+  // Wait for the initial disk library load so an early UI click cannot replace stored metadata with an empty snapshot.
   persistentStateSaveQueue = persistentStateSaveQueue
     .catch(() => {})
     .then(async () => {
+      const libraryLoaded = await state.libraryReady.catch(() => false);
+      if (libraryLoaded === false) {
+        throw new Error("The disk library has not loaded; metadata was not overwritten.");
+      }
+
+      const snapshot = buildPersistentStateSnapshot();
+      // Keep a best-effort browser copy for local development and legacy migration.
+      try {
+        localStorage.setItem("pulsegrid-meta-v2", JSON.stringify(snapshot));
+      } catch (error) {
+        console.warn("Browser metadata cache is unavailable; using the local library store only.", error);
+      }
+
       const response = await fetch("/api/library/state", {
         method: "PUT",
         headers: { "content-type": "application/json" },
