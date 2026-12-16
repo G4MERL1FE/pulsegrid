@@ -146,7 +146,7 @@ function libraryAudioUrl(id) {
 function trackNameFromFilename(filename) {
   const extension = extname(filename);
   const stem = basename(filename, extension);
-  const parts = stem.split(/\\s[-–—]\\s/);
+  const parts = stem.split(/\s[-–—]\s/);
   if (parts.length > 1) {
     return { artist: parts.shift().trim() || "Unknown artist", title: parts.join(" - ").trim() || stem };
   }
@@ -253,7 +253,7 @@ async function serveLibraryAudio(res, trackId, rangeHeader) {
   const extension = extname(file).toLowerCase();
   const contentType = MIME[extension] || "application/octet-stream";
   if (rangeHeader) {
-    const match = /^bytes=(\\d*)-(\\d*)$/i.exec(String(rangeHeader).trim());
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(String(rangeHeader).trim());
     let start = -1;
     let end = -1;
     if (match?.[1]) {
@@ -782,17 +782,17 @@ const server = http.createServer(async (req, res) => {
       await importLibraryTrack(req, res);
       return;
     }
-    const libraryAudioMatch = /^\\/api\\/library\\/([0-9a-f-]+)\\/audio$/i.exec(url.pathname);
+    const libraryAudioMatch = /^\/api\/library\/([0-9a-f-]+)\/audio$/i.exec(url.pathname);
     if (req.method === "GET" && libraryAudioMatch) {
       await serveLibraryAudio(res, libraryAudioMatch[1], req.headers.range);
       return;
     }
-    const libraryAnalysisMatch = /^\\/api\\/library\\/([0-9a-f-]+)\\/analysis$/i.exec(url.pathname);
+    const libraryAnalysisMatch = /^\/api\/library\/([0-9a-f-]+)\/analysis$/i.exec(url.pathname);
     if (req.method === "PUT" && libraryAnalysisMatch) {
       await saveLibraryAnalysis(req, res, libraryAnalysisMatch[1]);
       return;
     }
-    const libraryTrackMatch = /^\\/api\\/library\\/([0-9a-f-]+)$/i.exec(url.pathname);
+    const libraryTrackMatch = /^\/api\/library\/([0-9a-f-]+)$/i.exec(url.pathname);
     if (req.method === "DELETE" && libraryTrackMatch) {
       await removeLibraryTrack(res, libraryTrackMatch[1]);
       return;
