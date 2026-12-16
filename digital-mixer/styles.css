@@ -611,8 +611,8 @@ input[type="range"] {
 
 .deck-locks {
   display: grid;
-  grid-template-columns: repeat(2, minmax(47px, 1fr));
-  min-width: 100px;
+  grid-template-columns: repeat(3, minmax(42px, 1fr));
+  min-width: 154px;
   padding: 5px;
   gap: 4px;
 }
@@ -651,6 +651,19 @@ input[type="range"] {
   border-color: rgba(var(--deck-rgb), 0.7);
   background: rgba(var(--deck-rgb), 0.12);
   color: var(--deck);
+}
+
+.eject-button {
+  grid-row: span 2;
+  border-color: rgba(255, 91, 105, 0.38);
+  color: #e58b92;
+  background: linear-gradient(180deg, rgba(255, 91, 105, 0.09), rgba(255, 91, 105, 0.025));
+}
+
+.eject-button:hover {
+  border-color: rgba(255, 91, 105, 0.8);
+  color: #fff;
+  background: rgba(255, 91, 105, 0.16);
 }
 
 .wave-stack {
