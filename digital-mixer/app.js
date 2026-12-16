@@ -996,8 +996,8 @@ async function initializeApp() {
   updateCrossfader();
   checkAnalyzerHealth();
   state.libraryReady = loadLibraryFromServer();
-  state.libraryReady.then(() => {
-    if (persistentStateNeedsMigration) {
+  state.libraryReady.then((loaded) => {
+    if (loaded && persistentStateNeedsMigration) {
       persistentStateNeedsMigration = false;
       savePersistentState();
     }
