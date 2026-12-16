@@ -3642,7 +3642,7 @@ function renderSetlist() {
     root.innerHTML = `<div class="setlist-empty" id="setlistEmpty">
       <div class="cue-map-icon"><i></i><i></i><i></i><i></i></div>
       <strong>BUILD FROM CUE MOMENTS</strong>
-      <span>上传并分析歌曲，然后描述时长、风格与能量曲线。</span>
+      <span>Add and analyse tracks, then describe the set length, style and energy flow.</span>
       <button id="emptyCreateButton">OPEN SET CREATION</button>
     </div>`;
     if (summary) summary.textContent = "NO SET CREATED";
