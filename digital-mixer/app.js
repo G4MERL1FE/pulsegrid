@@ -1083,6 +1083,9 @@ function bindDeckControls(deck) {
       case "key-sync":
         syncKey(deck);
         break;
+      case "eject":
+        deck.clearTrack();
+        break;
       case "slip":
         deck.slipEnabled = !deck.slipEnabled;
         if (!deck.slipEnabled && deck.slipOperation) deck.endSlipOperation();
@@ -1616,6 +1619,8 @@ function preferredRecordingType() {
 }
 
 function bindLibraryControls() {
+  $("#topAddTracksButton")?.addEventListener("click", () => $("#fileInput")?.click());
+
   for (const input of [$("#fileInput"), $("#miniFileInput"), $("#folderFileInput")]) {
     input?.addEventListener("change", () => {
       if (input.files?.length) handleFiles(input.files);
