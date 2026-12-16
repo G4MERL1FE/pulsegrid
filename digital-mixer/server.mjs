@@ -147,6 +147,12 @@ async function readLibraryState() {
   }
 }
 
+async function writeLibraryStateToDisk(state) {
+  const temporary = `${LIBRARY_STATE_PATH}.${randomUUID()}.tmp`;
+  await writeFile(temporary, JSON.stringify(state, null, 2), { encoding: "utf8", flag: "wx" });
+  await rename(temporary, LIBRARY_STATE_PATH);
+}
+
 async function writeLibraryState(req, res) {
   const body = JSON.parse((await collectBody(req, 10 * 1024 * 1024)).toString("utf8") || "{}");
   if (!body.tracks || typeof body.tracks !== "object" || Array.isArray(body.tracks)) {
@@ -162,9 +168,7 @@ async function writeLibraryState(req, res) {
     crates[name.slice(0, 120)] = ids.filter((id) => typeof id === "string").slice(0, 10000);
   }
   const state = { tracks: body.tracks, crates };
-  const temporary = `${LIBRARY_STATE_PATH}.${randomUUID()}.tmp`;
-  await writeFile(temporary, JSON.stringify(state, null, 2), { encoding: "utf8", flag: "wx" });
-  await rename(temporary, LIBRARY_STATE_PATH);
+  await writeLibraryStateToDisk(state);
   json(res, 200, { ok: true });
 }
 
@@ -270,6 +274,12 @@ async function removeLibraryTrack(res, trackId) {
   const track = records.find((item) => item.id === trackId);
   if (!track) throw httpError(404, "Track is not in the library");
   const remaining = records.filter((item) => item.id !== trackId);
+  const libraryState = await readLibraryState();
+  delete libraryState.tracks[trackId];
+  for (const [name, ids] of Object.entries(libraryState.crates)) {
+    libraryState.crates[name] = Array.isArray(ids) ? ids.filter((id) => id !== trackId) : [];
+  }
+  await writeLibraryStateToDisk(libraryState);
   await writeLibraryIndex(remaining);
   await Promise.all([
     unlink(join(LIBRARY_ROOT, track.fileName)).catch((error) => { if (error.code !== "ENOENT") throw error; }),
