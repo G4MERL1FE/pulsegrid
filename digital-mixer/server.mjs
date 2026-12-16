@@ -302,7 +302,7 @@ async function analyseLibraryTrackWithAi(trackId) {
     if (job.status === "completed" && job.result) {
       const result = job.result;
       const destination = join(LIBRARY_ROOT, `${trackId}.ai-analysis.json`);
-      const temporary = `${destination} .${randomUUID()} .tmp`.replaceAll(" ", "");
+      const temporary = `${destination}.${randomUUID()}.tmp`;
       await writeFile(temporary, JSON.stringify({ analysis: result, analysedAt: new Date().toISOString() }), { encoding: "utf8", flag: "wx" });
       await rename(temporary, destination);
       return result;
