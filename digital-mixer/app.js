@@ -987,6 +987,7 @@ async function initializeApp() {
   });
   bindSetCreationControls();
   bindGlobalControls();
+  initializeLayoutResizers();
   initializeKnobs();
   renderCustomCrates();
   renderLibrary();
@@ -1010,6 +1011,137 @@ async function initializeApp() {
 
   setTimeout(() => $("#bootScreen")?.classList.add("hidden"), 720);
   animationLoop(performance.now());
+}
+
+
+function initializeLayoutResizers() {
+  const app = $("#app");
+  const libraryHandle = $("#libraryResizeHandle");
+  const decks = $(".deck");
+  if (!app || !libraryHandle || decks.length !== 2) return;
+
+  const readNumber = (key, fallback) => {
+    try {
+      const value = Number(localStorage.getItem(key));
+      return Number.isFinite(value) ? value : fallback;
+    } catch { return fallback; }
+  };
+  const saveNumber = (key, value) => {
+    try { localStorage.setItem(key, String(value)); } catch { /* Layout still works for this session. */ }
+  };
+  const clampValue = (value, min, max) => Math.min(max, Math.max(min, value));
+
+  const savedLibraryHeight = readNumber("phaseshift-layout-library-height", NaN);
+  if (Number.isFinite(savedLibraryHeight)) {
+    app.style.setProperty("--library-height", `${clampValue(savedLibraryHeight, 200, 600)}px`);
+  }
+
+  const savedWaveShare = readNumber("phaseshift-layout-wave-share", 0.55);
+  const initialShare = clampValue(savedWaveShare, 0.3, 0.8);
+  decks.forEach((deck) => {
+    deck.style.setProperty("--wave-fr", `${initialShare * 10}fr`);
+    deck.style.setProperty("--workspace-fr", `${(1 - initialShare) * 10}fr`);
+  });
+
+  function bindPointerResize(handle, onMove, onFinish) {
+    let activePointer = null;
+    handle.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 && event.pointerType !== "touch") return;
+      activePointer = event.pointerId;
+      handle.setPointerCapture?.(event.pointerId);
+      document.body.classList.add("layout-resizing");
+      event.preventDefault();
+      onMove.start?.(event);
+    });
+    handle.addEventListener("pointermove", (event) => {
+      if (activePointer !== event.pointerId) return;
+      onMove(event);
+    });
+    const finish = (event) => {
+      if (activePointer !== event.pointerId) return;
+      activePointer = null;
+      document.body.classList.remove("layout-resizing");
+      onFinish?.(event);
+    };
+    handle.addEventListener("pointerup", finish);
+    handle.addEventListener("pointercancel", finish);
+    handle.addEventListener("lostpointercapture", finish);
+  }
+
+  bindPointerResize(libraryHandle, (event) => {
+    const nextHeight = clampValue(
+      libraryHandle._resizeStartHeight - (event.clientY - libraryHandle._resizeStartY),
+      200,
+      Math.min(600, window.innerHeight - 380),
+    );
+    app.style.setProperty("--library-height", `${nextHeight}px`);
+    libraryHandle.setAttribute("aria-valuenow", String(Math.round(nextHeight)));
+    libraryHandle._resizeCurrentHeight = nextHeight;
+  }, () => {
+    const height = libraryHandle._resizeCurrentHeight;
+    if (Number.isFinite(height)) saveNumber("phaseshift-layout-library-height", Math.round(height));
+  });
+  libraryHandle.addEventListener("pointerdown", (event) => {
+    libraryHandle._resizeStartY = event.clientY;
+    libraryHandle._resizeStartHeight = $(".library-area")?.getBoundingClientRect().height || 280;
+    libraryHandle._resizeCurrentHeight = libraryHandle._resizeStartHeight;
+  }, true);
+  libraryHandle.addEventListener("keydown", (event) => {
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const current = $(".library-area")?.getBoundingClientRect().height || 280;
+    const step = event.shiftKey ? 40 : 12;
+    const next = event.key === "Home" ? 200
+      : event.key === "End" ? 600
+        : clampValue(current + (event.key === "ArrowUp" ? step : -step), 200, 600);
+    app.style.setProperty("--library-height", `${next}px`);
+    libraryHandle.setAttribute("aria-valuenow", String(Math.round(next)));
+    saveNumber("phaseshift-layout-library-height", Math.round(next));
+  });
+
+  decks.forEach((deck) => {
+    const handle = $(".deck-resize-handle", deck);
+    if (!handle) return;
+    const getShare = () => {
+      const wave = $(".wave-stack", deck)?.getBoundingClientRect().height || 0;
+      const workspace = $(".deck-workspace", deck)?.getBoundingClientRect().height || 0;
+      return wave + workspace > 0 ? wave / (wave + workspace) : initialShare;
+    };
+    const setShare = (share) => {
+      const safe = clampValue(share, 0.3, 0.8);
+      deck.style.setProperty("--wave-fr", `${safe * 10}fr`);
+      deck.style.setProperty("--workspace-fr", `${(1 - safe) * 10}fr`);
+      handle.setAttribute("aria-valuenow", String(Math.round(safe * 100)));
+      handle._resizeCurrentShare = safe;
+    };
+    bindPointerResize(handle, (event) => {
+      const delta = event.clientY - handle._resizeStartY;
+      const available = handle._resizeAvailable || 1;
+      setShare(handle._resizeStartShare + delta / available);
+    }, () => {
+      const share = handle._resizeCurrentShare;
+      if (Number.isFinite(share)) saveNumber("phaseshift-layout-wave-share", share);
+    });
+    handle.addEventListener("pointerdown", (event) => {
+      const wave = $(".wave-stack", deck)?.getBoundingClientRect().height || 0;
+      const workspace = $(".deck-workspace", deck)?.getBoundingClientRect().height || 0;
+      handle._resizeStartY = event.clientY;
+      handle._resizeStartShare = getShare();
+      handle._resizeAvailable = Math.max(1, wave + workspace);
+      handle._resizeCurrentShare = handle._resizeStartShare;
+    }, true);
+    handle.addEventListener("keydown", (event) => {
+      if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const step = event.shiftKey ? 0.05 : 0.02;
+      const current = getShare();
+      const next = event.key === "Home" ? 0.3
+        : event.key === "End" ? 0.8
+          : clampValue(current + (event.key === "ArrowDown" ? step : -step), 0.3, 0.8);
+      setShare(next);
+      saveNumber("phaseshift-layout-wave-share", next);
+    });
+  });
 }
 
 function toggleDeckPlayback(deck) {
