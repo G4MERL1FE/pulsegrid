@@ -1,20 +1,20 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="PULSEGRID — a browser-based dual deck digital music mixing studio."
+      content="PHASESHIFT — a local-first Windows DJ workstation with dual decks, live mixing and intelligent set planning."
     />
-    <title>PULSEGRID // Digital Mixing Studio</title>
+    <title>PHASESHIFT // DJ Workstation</title>
     <link rel="stylesheet" href="./styles.css?v=16" />
   </head>
   <body>
     <div class="boot-screen" id="bootScreen" aria-hidden="true">
-      <div class="boot-mark">PG</div>
+      <div class="boot-mark">PS</div>
       <div class="boot-copy">
-        <strong>PULSEGRID</strong>
+        <strong>PHASESHIFT</strong>
         <span>CALIBRATING SIGNAL PATH</span>
       </div>
       <div class="boot-line"><i></i></div>
@@ -22,11 +22,11 @@
 
     <main class="app-shell" id="app">
       <header class="topbar">
-        <div class="brand" aria-label="PULSEGRID home">
+        <div class="brand" aria-label="PHASESHIFT home">
           <div class="brand-mark"><span></span><span></span><span></span></div>
           <div>
-            <strong>PULSEGRID</strong>
-            <small>DUAL DECK / BROWSER DSP</small>
+            <strong>PHASESHIFT</strong>
+            <small>WINDOWS DJ WORKSTATION / LOCAL DSP</small>
           </div>
         </div>
 
@@ -59,7 +59,7 @@
           <button class="top-button" id="fullscreenButton" title="全屏模式">FULL</button>
           <label class="top-button upload-button" title="上传本地歌曲">
             <input id="fileInput" type="file" accept="audio/*" multiple hidden />
-            <span class="upload-icon">＋</span> UPLOAD
+            <span class="upload-icon">＋</span> ADD TRACKS
           </label>
         </div>
       </header>
@@ -506,7 +506,7 @@
           </nav>
           <div class="storage-note">
             <span>LOCAL SESSION</span>
-            <small>上传音频仅保留在当前浏览器会话</small>
+            <small>Audio is stored in your local library. Original files are left untouched.</small>
           </div>
         </aside>
 
@@ -520,7 +520,8 @@
             <div class="browser-actions">
               <button id="analyzeAllButton">ANALYZE ALL</button>
               <button id="sortButton">SORT: BPM</button>
-              <label class="mini-upload"><input id="miniFileInput" type="file" accept="audio/*" multiple hidden />＋ ADD MUSIC</label>
+              <label class="mini-upload"><input id="miniFileInput" type="file" accept="audio/*" multiple hidden />＋ ADD TRACKS</label>
+              <label class="mini-upload folder-upload"><input id="folderFileInput" type="file" accept="audio/*" webkitdirectory directory multiple hidden />＋ ADD FOLDER</label>
             </div>
           </header>
           <div class="track-table-wrap">
@@ -535,6 +536,7 @@
                   <th>TIME</th>
                   <th>RATING</th>
                   <th class="load-col">LOAD</th>
+                  <th class="remove-col">REMOVE</th>
                 </tr>
               </thead>
               <tbody id="trackRows"></tbody>
@@ -542,7 +544,7 @@
             <div class="empty-library" id="emptyLibrary" hidden>
               <div class="empty-wave"><i></i><i></i><i></i><i></i><i></i></div>
               <strong>No tracks in this view</strong>
-              <span>上传歌曲，或选择另一个智能列表</span>
+              <span>Use ADD TRACKS or ADD FOLDER to build your local library.</span>
             </div>
           </div>
         </section>
@@ -654,7 +656,7 @@
     <div class="drop-overlay" id="dropOverlay" aria-hidden="true">
       <div>
         <span>＋</span>
-        <strong>DROP AUDIO INTO PULSEGRID</strong>
+        <strong>DROP AUDIO INTO PHASESHIFT</strong>
         <small>WAV · MP3 · AIFF · M4A · FLAC (browser support varies)</small>
       </div>
     </div>
