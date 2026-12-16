@@ -1,8 +1,8 @@
 import http from "node:http";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, delimiter, extname, isAbsolute, join, normalize, resolve, sep } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { normalizeLiveTakeoverAudit, transitionDurationProfile } from "./transition-policy.mjs";
 
@@ -10,16 +10,21 @@ const ROOT = resolve(import.meta.dirname, "..");
 const APP_ROOT = resolve(import.meta.dirname);
 const DATA_ROOT = resolve(ROOT, process.env.PULSEGRID_DATA_DIR || join(APP_ROOT, "runtime"));
 const RUNTIME_ROOT = join(DATA_ROOT, "jobs");
+const LIBRARY_ROOT = join(DATA_ROOT, "library");
+const LIBRARY_INDEX_PATH = join(DATA_ROOT, "library.json");
+const SESSION_TOKEN = String(process.env.PULSEGRID_SESSION_TOKEN || "");
+const SESSION_COOKIE_NAME = "phaseshift_session";
+const DESKTOP_MODE = process.env.PHASESHIFT_DESKTOP === "1";
 const MAKER = join(ROOT, "skills", "bass-set-maker", "scripts", "bass_set_maker.py");
 const HOME_ROOT = process.env.HOME || process.env.USERPROFILE || "";
 const HOST = String(process.env.PULSEGRID_HOST || process.env.HOST || "127.0.0.1").trim() || "127.0.0.1";
-const PORT = parsePort(process.env.PULSEGRID_PORT || process.env.PORT || process.argv[2] || 4173);
+const PORT = parsePort(process.env.PULSEGRID_PORT || process.env.PORT || process.argv[2] || 4173, DESKTOP_MODE);
 const MAX_UPLOAD_BYTES = 600 * 1024 * 1024;
 
-function parsePort(value) {
+function parsePort(value, allowEphemeral = false) {
   const port = Number(value);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(`Invalid PulseGrid port "${value}". Set PORT or PULSEGRID_PORT to an integer from 1 to 65535.`);
+  if (!Number.isInteger(port) || port < (allowEphemeral ? 0 : 1) || port > 65535) {
+    throw new Error(`Invalid PulseGrid port "${value}". Set PORT or PULSEGRID_PORT to an integer from ${allowEphemeral ? 0 : 1} to 65535.`);
   }
   return port;
 }
@@ -82,9 +87,12 @@ const MANUAL_TRANSITION_CLEARANCE_TOKENS = [
 ];
 
 try {
-  await mkdir(RUNTIME_ROOT, { recursive: true });
+  await Promise.all([
+    mkdir(RUNTIME_ROOT, { recursive: true }),
+    mkdir(LIBRARY_ROOT, { recursive: true }),
+  ]);
 } catch (error) {
-  throw new Error(`Unable to create the PulseGrid data directory at ${DATA_ROOT}: ${error.message}`);
+  throw new Error(`Unable to create the PHASESHIFT data directory at ${DATA_ROOT}: ${error.message}`);
 }
 
 function json(res, status, body) {
@@ -101,6 +109,185 @@ function httpError(statusCode, message) {
   const error = new Error(message);
   error.statusCode = statusCode;
   return error;
+}
+
+function hasSessionCookie(req) {
+  if (!SESSION_TOKEN) return true;
+  const cookies = String(req.headers.cookie || "").split(";").map((item) => item.trim());
+  return cookies.includes(`${SESSION_COOKIE_NAME}=${SESSION_TOKEN}`);
+}
+
+async function readLibraryIndex() {
+  try {
+    const parsed = JSON.parse(await readFile(LIBRARY_INDEX_PATH, "utf8"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+async function writeLibraryIndex(records) {
+  const temporary = `${LIBRARY_INDEX_PATH}.${randomUUID()}.tmp`;
+  await writeFile(temporary, JSON.stringify(records, null, 2), { encoding: "utf8", flag: "wx" });
+  await rename(temporary, LIBRARY_INDEX_PATH);
+}
+
+async function sha256File(filePath) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(filePath)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+function libraryAudioUrl(id) {
+  return `/api/library/${encodeURIComponent(id)}/audio`;
+}
+
+function trackNameFromFilename(filename) {
+  const extension = extname(filename);
+  const stem = basename(filename, extension);
+  const parts = stem.split(/\\s[-–—]\\s/);
+  if (parts.length > 1) {
+    return { artist: parts.shift().trim() || "Unknown artist", title: parts.join(" - ").trim() || stem };
+  }
+  return { artist: "Unknown artist", title: stem || "Untitled track" };
+}
+
+async function importLibraryTrack(req, res) {
+  const originalName = safeName(req.headers["x-file-name"] || "untitled.wav");
+  const extension = extname(originalName).toLowerCase();
+  if (!SEEKABLE_AUDIO_EXTENSIONS.has(extension)) {
+    throw httpError(415, "Unsupported audio type. Use WAV, MP3, AIFF, M4A, AAC, FLAC, OGG or Opus.");
+  }
+
+  const temporaryId = randomUUID();
+  const temporaryPath = join(LIBRARY_ROOT, `.${temporaryId}.upload`);
+  let moved = false;
+  try {
+    const sizeBytes = await receiveAudio(req, temporaryPath);
+    const sha256 = await sha256File(temporaryPath);
+    const records = await readLibraryIndex();
+    const duplicate = records.find((item) => item.sha256 === sha256);
+    if (duplicate) {
+      await unlink(temporaryPath).catch(() => {});
+      json(res, 200, {
+        ok: true,
+        duplicate: true,
+        track: { ...duplicate, audioUrl: libraryAudioUrl(duplicate.id) },
+      });
+      return;
+    }
+
+    const id = randomUUID();
+    const fileName = `${id}${extension}`;
+    const destination = join(LIBRARY_ROOT, fileName);
+    await rename(temporaryPath, destination);
+    moved = true;
+    const metadata = trackNameFromFilename(originalName);
+    const track = {
+      id,
+      fileName,
+      originalName,
+      title: metadata.title,
+      artist: metadata.artist,
+      sizeBytes,
+      sha256,
+      importedAt: new Date().toISOString(),
+    };
+    records.push(track);
+    await writeLibraryIndex(records);
+    json(res, 201, { ok: true, duplicate: false, track: { ...track, audioUrl: libraryAudioUrl(id) } });
+  } catch (error) {
+    if (!moved) await unlink(temporaryPath).catch(() => {});
+    throw error;
+  }
+}
+
+async function listLibraryTracks(res) {
+  const records = await readLibraryIndex();
+  const tracks = await Promise.all(records.map(async (track) => {
+    let analysisRecord = null;
+    try {
+      analysisRecord = JSON.parse(await readFile(join(LIBRARY_ROOT, `${track.id}.analysis.json`), "utf8"));
+    } catch (error) {
+      if (error.code !== "ENOENT") console.warn(`Could not read saved analysis for ${track.id}:`, error.message);
+    }
+    return { ...track, audioUrl: libraryAudioUrl(track.id), analysisRecord };
+  }));
+  json(res, 200, { ok: true, tracks });
+}
+
+async function saveLibraryAnalysis(req, res, trackId) {
+  const records = await readLibraryIndex();
+  if (!records.some((item) => item.id === trackId)) throw httpError(404, "Track is not in the library");
+  const body = JSON.parse((await collectBody(req, 30 * 1024 * 1024)).toString("utf8") || "{}");
+  if (!body.analysis || typeof body.analysis !== "object") throw httpError(400, "A valid analysis object is required");
+  const peaks = Array.isArray(body.peaks) ? body.peaks.map((value) => Number(value) || 0) : [];
+  const analysisPath = join(LIBRARY_ROOT, `${trackId}.analysis.json`);
+  const temporary = `${analysisPath}.${randomUUID()}.tmp`;
+  await writeFile(temporary, JSON.stringify({ analysis: body.analysis, peaks }), { encoding: "utf8", flag: "wx" });
+  await rename(temporary, analysisPath);
+  json(res, 200, { ok: true });
+}
+
+async function removeLibraryTrack(res, trackId) {
+  const records = await readLibraryIndex();
+  const track = records.find((item) => item.id === trackId);
+  if (!track) throw httpError(404, "Track is not in the library");
+  const remaining = records.filter((item) => item.id !== trackId);
+  await writeLibraryIndex(remaining);
+  await Promise.all([
+    unlink(join(LIBRARY_ROOT, track.fileName)).catch((error) => { if (error.code !== "ENOENT") throw error; }),
+    unlink(join(LIBRARY_ROOT, `${trackId}.analysis.json`)).catch((error) => { if (error.code !== "ENOENT") throw error; }),
+  ]);
+  json(res, 200, { ok: true, removed: trackId });
+}
+
+async function serveLibraryAudio(res, trackId, rangeHeader) {
+  const records = await readLibraryIndex();
+  const track = records.find((item) => item.id === trackId);
+  if (!track) throw httpError(404, "Track is not in the library");
+  const file = join(LIBRARY_ROOT, track.fileName);
+  const fileInfo = await stat(file).catch(() => null);
+  if (!fileInfo?.isFile()) throw httpError(404, "Audio file is missing from the library");
+  const extension = extname(file).toLowerCase();
+  const contentType = MIME[extension] || "application/octet-stream";
+  if (rangeHeader) {
+    const match = /^bytes=(\\d*)-(\\d*)$/i.exec(String(rangeHeader).trim());
+    let start = -1;
+    let end = -1;
+    if (match?.[1]) {
+      start = Number(match[1]);
+      end = match[2] ? Math.min(Number(match[2]), fileInfo.size - 1) : fileInfo.size - 1;
+    } else if (match?.[2]) {
+      const suffixLength = Number(match[2]);
+      if (Number.isSafeInteger(suffixLength) && suffixLength > 0) {
+        start = Math.max(0, fileInfo.size - suffixLength);
+        end = fileInfo.size - 1;
+      }
+    }
+    if (!match || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start > end || start >= fileInfo.size) {
+      res.writeHead(416, { "content-range": `bytes */${fileInfo.size}` });
+      res.end();
+      return;
+    }
+    res.writeHead(206, {
+      "content-type": contentType,
+      "content-length": end - start + 1,
+      "content-range": `bytes ${start}-${end}/${fileInfo.size}`,
+      "accept-ranges": "bytes",
+      "cache-control": "no-store",
+    });
+    createReadStream(file, { start, end }).pipe(res);
+    return;
+  }
+  res.writeHead(200, {
+    "content-type": contentType,
+    "content-length": fileInfo.size,
+    "accept-ranges": "bytes",
+    "cache-control": "no-store",
+  });
+  createReadStream(file).pipe(res);
 }
 
 function safeName(value, fallback = "track.wav") {
@@ -558,6 +745,9 @@ async function serveStatic(req, res, url) {
       "content-length": fileInfo.size,
       ...(SEEKABLE_AUDIO_EXTENSIONS.has(extension) ? { "accept-ranges": "bytes" } : {}),
       "cache-control": "no-cache",
+      ...(SESSION_TOKEN && extension === ".html" ? {
+        "set-cookie": `${SESSION_COOKIE_NAME}=${SESSION_TOKEN}; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400`,
+      } : {}),
     });
     createReadStream(file).pipe(res);
   } catch {
@@ -568,8 +758,43 @@ async function serveStatic(req, res, url) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
   try {
+    if (url.pathname.startsWith("/api/") && url.pathname !== "/api/health") {
+      if (!hasSessionCookie(req)) {
+        json(res, 401, { ok: false, error: "Local app session expired. Reload PHASESHIFT and try again." });
+        return;
+      }
+      const origin = String(req.headers.origin || "");
+      const actualPort = server.address()?.port || PORT;
+      if (origin && origin !== `http://${HOST}:${actualPort}`) {
+        json(res, 403, { ok: false, error: "Cross-origin local API request blocked." });
+        return;
+      }
+    }
     if (req.method === "GET" && url.pathname === "/api/health") {
       json(res, 200, await health());
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/api/library") {
+      await listLibraryTracks(res);
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/library/import") {
+      await importLibraryTrack(req, res);
+      return;
+    }
+    const libraryAudioMatch = /^\\/api\\/library\\/([0-9a-f-]+)\\/audio$/i.exec(url.pathname);
+    if (req.method === "GET" && libraryAudioMatch) {
+      await serveLibraryAudio(res, libraryAudioMatch[1], req.headers.range);
+      return;
+    }
+    const libraryAnalysisMatch = /^\\/api\\/library\\/([0-9a-f-]+)\\/analysis$/i.exec(url.pathname);
+    if (req.method === "PUT" && libraryAnalysisMatch) {
+      await saveLibraryAnalysis(req, res, libraryAnalysisMatch[1]);
+      return;
+    }
+    const libraryTrackMatch = /^\\/api\\/library\\/([0-9a-f-]+)$/i.exec(url.pathname);
+    if (req.method === "DELETE" && libraryTrackMatch) {
+      await removeLibraryTrack(res, libraryTrackMatch[1]);
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/analyze") {
@@ -601,7 +826,8 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   const displayHost = HOST === "0.0.0.0" || HOST === "::" ? "127.0.0.1" : HOST;
-  console.log(`PULSEGRID ready at http://${displayHost}:${PORT}/digital-mixer/`);
+  const actualPort = server.address()?.port || PORT;
+  console.log(`PULSEGRID ready at http://${displayHost}:${actualPort}/digital-mixer/`);
   console.log(`Data directory: ${DATA_ROOT}`);
   console.log(`Python: ${PYTHON}`);
   console.log("bass-set-maker local analysis bridge is enabled");
