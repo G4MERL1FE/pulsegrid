@@ -8,7 +8,7 @@
       content="PHASESHIFT — a local-first Windows DJ workstation with dual decks, live mixing and intelligent set planning."
     />
     <title>PHASESHIFT // DJ Workstation</title>
-    <link rel="stylesheet" href="./styles.css?v=17" />
+    <link rel="stylesheet" href="./styles.css?v=18" />
   </head>
   <body>
     <div class="boot-screen" id="bootScreen" aria-hidden="true">
@@ -214,6 +214,7 @@
               </div>
             </section>
           </div>
+          <div class="deck-resize-handle" data-resize="deck" role="separator" aria-orientation="horizontal" aria-label="Resize waveform and performance controls" aria-valuemin="30" aria-valuemax="80" aria-valuenow="55" tabindex="0" title="Drag to resize waveform and performance controls; use arrow keys for fine adjustment"></div>
 
           <section class="fx-rack" id="deckAFxRack" aria-label="Deck A effects" hidden>
             <div class="rack-title"><span>FX // A</span><small data-bind="fx-state">BYPASS</small></div>
@@ -461,6 +462,7 @@
               </div>
             </section>
           </div>
+          <div class="deck-resize-handle" data-resize="deck" role="separator" aria-orientation="horizontal" aria-label="Resize waveform and performance controls" aria-valuemin="30" aria-valuemax="80" aria-valuenow="55" tabindex="0" title="Drag to resize waveform and performance controls; use arrow keys for fine adjustment"></div>
 
           <section class="fx-rack" id="deckBFxRack" aria-label="Deck B effects" hidden>
             <div class="rack-title"><span>FX // B</span><small data-bind="fx-state">BYPASS</small></div>
@@ -484,6 +486,7 @@
           </section>
         </article>
       </section>
+      <div class="library-resize-handle" id="libraryResizeHandle" role="separator" aria-orientation="horizontal" aria-label="Resize decks and music library" aria-valuemin="200" aria-valuemax="600" tabindex="0" title="Drag to resize the music library; use arrow keys for fine adjustment"></div>
 
       <section class="library-area" aria-label="Music library">
         <aside class="crate-sidebar">
@@ -675,6 +678,6 @@
 
     <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-    <script src="./app.js?v=23" type="module"></script>
+    <script src="./app.js?v=24" type="module"></script>
   </body>
 </html>
