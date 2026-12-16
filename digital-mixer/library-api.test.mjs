@@ -80,8 +80,14 @@ test("persistent library import, duplicate detection, playback range, analysis a
     if (dataDirectory) await rm(dataDirectory, { recursive: true, force: true });
   });
 
+  const deniedHealth = await fetch(`${baseUrl}/api/health`);
+  assert.equal(deniedHealth.status, 401, "health endpoint must reject requests without the desktop session cookie");
+
   const denied = await fetch(`${baseUrl}/api/library`);
   assert.equal(denied.status, 401, "library endpoints must reject requests without the desktop session cookie");
+
+  const health = await api("/api/health");
+  assert.equal(health.status, 200, "the desktop session may check local analysis health");
 
   const crossOrigin = await fetch(`${baseUrl}/api/library`, {
     headers: { cookie, origin: "http://attacker.invalid" },
