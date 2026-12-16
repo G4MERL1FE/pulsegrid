@@ -14,7 +14,7 @@
   "type": "module",
   "scripts": {
     "start": "node digital-mixer/server.mjs",
-    "test": "node --test digital-mixer/transition-policy.test.mjs",
+    "test": "node --test digital-mixer/*.test.mjs",
     "check": "node --check digital-mixer/server.mjs && node --check digital-mixer/app.js && node --check digital-mixer/analysis-worker.js && node --check digital-mixer/pitch-processor.js"
   },
   "engines": {
