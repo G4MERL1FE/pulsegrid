@@ -33,7 +33,7 @@
         <div class="session-strip">
           <span class="live-dot"></span>
           <span class="session-label">SESSION</span>
-          <button class="session-name" id="sessionName" title="重命名 Session">
+          <button class="session-name" id="sessionName" title="Rename session">
             NIGHT SIGNAL 001
           </button>
           <span class="divider"></span>
@@ -50,14 +50,14 @@
             <span>MASTER</span>
             <input id="masterVolume" type="range" min="0" max="1.25" value="0.88" step="0.01" />
           </label>
-          <button class="top-button record-button" id="recordButton" title="录制主输出">
+          <button class="top-button record-button" id="recordButton" title="Record the master output">
             <span></span> REC
           </button>
-          <button class="top-button create-button" id="openCreateButton" title="使用 Library 中的歌曲创建 Set">
+          <button class="top-button create-button" id="openCreateButton" title="Create a set from tracks in your library">
             CREATE
           </button>
-          <button class="top-button" id="fullscreenButton" title="全屏模式">FULL</button>
-          <label class="top-button upload-button" title="上传本地歌曲">
+          <button class="top-button" id="fullscreenButton" title="Toggle full screen">FULL</button>
+          <label class="top-button upload-button" title="Add local audio tracks">
             <input id="fileInput" type="file" accept="audio/*" multiple hidden />
             <span class="upload-icon">＋</span> ADD TRACKS
           </label>
@@ -105,7 +105,7 @@
               <span class="wave-label">OVERVIEW</span>
               <span class="wave-duration" data-bind="duration">00:00</span>
             </div>
-            <div class="zoom-wrap" data-action="scratch-zone" title="拖动波形进行 scratch / seek">
+            <div class="zoom-wrap" data-action="scratch-zone" title="Drag the waveform to scratch or seek">
               <canvas data-canvas="zoom" aria-label="Deck A zoomed waveform"></canvas>
               <div class="playhead"><i></i></div>
               <div class="phrase-counter" data-bind="phrase">BAR 00 · BEAT 0</div>
@@ -115,9 +115,9 @@
 
           <div class="beatgrid-strip">
             <div class="strip-title"><span>GRID</span><i data-bind="grid-state">UNLOCKED</i></div>
-            <button data-action="grid-nudge" data-value="-0.01" title="Beatgrid 向前 10ms">◀</button>
-            <button data-action="grid-nudge" data-value="0.01" title="Beatgrid 向后 10ms">▶</button>
-            <button data-action="set-downbeat" title="将当前位置设为第一拍">SET 1</button>
+            <button data-action="grid-nudge" data-value="-0.01" title="Move beatgrid earlier by 10 ms">◀</button>
+            <button data-action="grid-nudge" data-value="0.01" title="Move beatgrid later by 10 ms">▶</button>
+            <button data-action="set-downbeat" title="Set the current position as beat one">SET 1</button>
             <button data-action="bpm-adjust" data-value="-0.1">−0.1</button>
             <button data-action="bpm-adjust" data-value="0.1">+0.1</button>
             <button data-action="bpm-scale" data-value="0.5">÷2</button>
@@ -490,7 +490,7 @@
               <span>LIBRARY</span>
               <strong><b id="trackCount">0</b> TRACKS</strong>
             </div>
-            <button id="newCrateButton" title="新建 Crate">＋</button>
+            <button id="newCrateButton" title="Create a new crate">＋</button>
           </div>
           <nav id="crateNav" aria-label="Playlists and crates">
             <p>COLLECTION</p>
@@ -566,7 +566,7 @@
             <div class="setlist-empty" id="setlistEmpty">
               <div class="cue-map-icon"><i></i><i></i><i></i><i></i></div>
               <strong>BUILD FROM CUE MOMENTS</strong>
-              <span>上传并分析歌曲，然后描述时长、风格与能量曲线。</span>
+              <span>Add and analyse tracks, then describe the set length, style and energy flow.</span>
               <button id="emptyCreateButton">OPEN SET CREATION</button>
             </div>
           </div>
@@ -599,27 +599,27 @@
             <span>CREATE // SET ENGINE</span>
             <h2 id="createTitle">SET CREATION</h2>
           </div>
-          <button class="create-close" data-close-create aria-label="关闭 Set Creation">×</button>
+          <button class="create-close" data-close-create aria-label="Close set creation">×</button>
         </header>
         <div class="create-body">
           <section class="create-request-panel">
             <div class="section-kicker"><span>01</span> DESCRIBE THE SET</div>
             <label class="set-request-input">
               <span>SET BRIEF</span>
-              <textarea id="setRequest" rows="6" placeholder="例如：制作一套 30 分钟 Illenium 风格 festival set，以 melodic 为主，穿插 3–5 个 heavy bursts，drop 必须完整，结尾 emotional。"></textarea>
-              <small>Set Engine 会从 build、drop、reset 与 finale cue moments 编排，而不是整首歌顺序播放。</small>
+              <textarea id="setRequest" rows="6" placeholder="Example: Build a 30-minute melodic festival set with a few heavier bursts, complete drops and an emotional finale."></textarea>
+              <small>The set engine arranges build, drop, reset and finale cue moments instead of simply playing tracks from start to finish.</small>
             </label>
             <div class="constraint-chips" id="constraintChips">
-              <button data-prompt-chip="30 ± 5 分钟">30 ± 5 MIN</button>
+              <button data-prompt-chip="30 ± 5 minutes">30 ± 5 MIN</button>
               <button data-prompt-chip="festival cue moments">FESTIVAL</button>
-              <button data-prompt-chip="melodic 为主，穿插 heavy bursts">MELODIC → HEAVY</button>
-              <button data-prompt-chip="drop 必须完整">COMPLETE DROPS</button>
-              <button data-prompt-chip="harmonic safe，不要 vocal clash">HARMONIC SAFE</button>
+              <button data-prompt-chip="melodic with heavy bursts">MELODIC → HEAVY</button>
+              <button data-prompt-chip="complete drops">COMPLETE DROPS</button>
+              <button data-prompt-chip="harmonic safe, no vocal clash">HARMONIC SAFE</button>
               <button data-prompt-chip="emotional finale">EMOTIONAL FINALE</button>
             </div>
             <div class="understood-row">
               <span>UNDERSTOOD</span>
-              <strong id="understoodRequest">等待输入 set 需求</strong>
+              <strong id="understoodRequest">Waiting for set brief</strong>
             </div>
           </section>
 
@@ -640,7 +640,7 @@
             </dl>
             <div class="create-warning" id="createWarning">
               <span>NO SOURCE AUDIO</span>
-              <p>先上传歌曲；默认 Library 不包含任何虚构歌单或音轨。</p>
+              <p>Add your own tracks first. PHASESHIFT never fills your library with fictional songs or playlists.</p>
             </div>
           </aside>
         </div>
@@ -666,7 +666,7 @@
         <div class="gate-signal"><i></i><i></i><i></i><i></i><i></i></div>
         <span>AUDIO ENGINE PAUSED</span>
         <strong>Enable the signal path</strong>
-        <p>浏览器需要一次点击才能启动 Web Audio、FX 与自动混音控制。</p>
+        <p>Click once to enable Web Audio, effects and automatic mixing controls.</p>
         <button id="enableAudioButton">ENABLE AUDIO</button>
       </div>
     </div>
