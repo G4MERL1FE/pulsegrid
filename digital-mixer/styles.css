@@ -420,7 +420,8 @@ input[type="range"] {
   --fx-rack-row: 0px;
   position: relative;
   display: grid;
-  grid-template-rows: 65px 132px 29px minmax(170px, 1fr) var(--fx-rack-row);
+  /* Keep the performance controls compact; give the freed space to the waveforms. */
+  grid-template-rows: 65px minmax(132px, 1fr) 29px minmax(145px, 0.45fr) var(--fx-rack-row);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -667,6 +668,8 @@ input[type="range"] {
 }
 
 .wave-stack {
+  display: grid;
+  grid-template-rows: 38px minmax(94px, 1fr);
   min-height: 0;
   background: #030506;
 }
