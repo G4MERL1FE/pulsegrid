@@ -1918,7 +1918,7 @@ function renderLibrary() {
 function trackRowHtml(track, index) {
   const analysis = track.analyzing
     ? `<span class="analysis-progress"><i></i>${escapeHtml(track.analysisPhase || "SCAN")}</span>`
-    : `<strong>${track.bpm ? Number(track.bpm).toFixed(1) : "—"}</strong>`;
+    : `<strong>${track.bpm ? Number(track.bpm).toFixed(1) : "—"}</strong>${track.aiAnalysis ? `<small class="ai-result" title="PHASESHIFT-AI estimate">${Number(track.aiAnalysis.bpm || 0).toFixed(1)} AI BPM</small>` : ""}`;
   const key = track.analyzing
     ? `<span class="analysis-progress"><i></i></span>`
     : `<strong>${escapeHtml(track.camelot || "—")}</strong>`;
