@@ -2849,8 +2849,9 @@ function renderSetCreationReadiness() {
     if (createButton) { createButton.textContent = `WAIT FOR ${analyzing}`; createButton.disabled = true; }
   } else if (cue < total) {
     const pending = state.tracks.filter((track) => !track.analyzed).length;
+    const pendingCount = pending || total;
     if (warningTitle) warningTitle.textContent = cue ? "LIMITED STRUCTURE-SAFE MATERIAL" : "STRUCTURE MAPS NOT READY";
-    if (warningCopy) warningCopy.textContent = cue ? `${cue} track${cue === 1 ? "" : "s"} have usable structure maps; Cue 5/8 will be generated during set creation.` : `${pending || total} track${pending + (cue ? 0 : 0) === 1 ? "" : "s"} still need structure analysis.`;
+    if (warningCopy) warningCopy.textContent = cue ? `${cue} track${cue === 1 ? "" : "s"} have usable structure maps; Cue 5/8 will be generated during set creation.` : `${pendingCount} track${pendingCount === 1 ? "" : "s"} still need structure analysis.`;
     if (createButton) {
       createButton.textContent = pending ? `ANALYZE ${pending} TRACK${pending === 1 ? "" : "S"}` : cue ? `CREATE WITH ${cue} READY` : "NO CUE-READY TRACKS";
       createButton.disabled = !pending && !cue;
