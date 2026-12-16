@@ -32,6 +32,9 @@ const TAG_COLORS = {
   "INSTRUMENTAL": "#a47cff",
 };
 
+let persistentStateSaveQueue = Promise.resolve();
+let persistentStateNeedsMigration = false;
+
 const state = {
   tracks: [],
   libraryReady: Promise.resolve(),
@@ -968,8 +971,8 @@ function createImpulseResponse(context, seconds = 2, decay = 2) {
   return impulse;
 }
 
-function initializeApp() {
-  loadPersistentState();
+async function initializeApp() {
+  await loadPersistentState();
   state.decks.A = new Deck("A", $(".deck-a"));
   state.decks.B = new Deck("B", $(".deck-b"));
 
@@ -993,6 +996,12 @@ function initializeApp() {
   updateCrossfader();
   checkAnalyzerHealth();
   state.libraryReady = loadLibraryFromServer();
+  state.libraryReady.then(() => {
+    if (persistentStateNeedsMigration) {
+      persistentStateNeedsMigration = false;
+      savePersistentState();
+    }
+  });
 
   initializeAudioEngine().catch((error) => {
     document.documentElement.dataset.audioEngine = `error:${error?.name || "unknown"}`;
@@ -4888,36 +4897,97 @@ function synthVocal(time) {
   modulator.stop(time + 0.44);
 }
 
-function savePersistentState() {
-  try {
-    const tracks = Object.fromEntries(state.tracks.map((track) => [track.id, {
-      bpm: track.bpm,
-      gridOffset: track.gridOffset,
-      key: track.key,
-      camelot: track.camelot,
-      keyRoot: track.keyRoot,
-      keyMode: track.keyMode,
-      rating: track.rating,
-      tag: track.tag,
-      hotCues: track.hotCues,
-      hotCueOverrides: track.hotCueOverrides,
-      memoryCues: track.memoryCues,
-      mainCue: track.mainCue,
-    }]));
-    localStorage.setItem("pulsegrid-meta-v2", JSON.stringify({ tracks, crates: state.crates }));
-  } catch (error) {
-    console.warn("Could not persist PULSEGRID metadata", error);
-  }
+function buildPersistentStateSnapshot() {
+  const tracks = Object.fromEntries(state.tracks.map((track) => [track.id, {
+    bpm: track.bpm,
+    gridOffset: track.gridOffset,
+    key: track.key,
+    camelot: track.camelot,
+    keyRoot: track.keyRoot,
+    keyMode: track.keyMode,
+    rating: track.rating,
+    tag: track.tag,
+    hotCues: track.hotCues,
+    hotCueOverrides: track.hotCueOverrides,
+    memoryCues: track.memoryCues,
+    mainCue: track.mainCue,
+  }]));
+  return { tracks, crates: state.crates };
 }
 
-function loadPersistentState() {
+function savePersistentState() {
+  let snapshot;
   try {
-    const saved = JSON.parse(localStorage.getItem("pulsegrid-meta-v2") || "null");
-    if (!saved) return;
+    snapshot = buildPersistentStateSnapshot();
+  } catch (error) {
+    console.warn("Could not prepare PHASESHIFT library metadata", error);
+    return;
+  }
+
+  // Keep a best-effort browser copy for local development and legacy migration.
+  try {
+    localStorage.setItem("pulsegrid-meta-v2", JSON.stringify(snapshot));
+  } catch (error) {
+    console.warn("Browser metadata cache is unavailable; using the local library store only.", error);
+  }
+
+  // Serialize writes so quick successive cue/crate edits cannot arrive out of order.
+  persistentStateSaveQueue = persistentStateSaveQueue
+    .catch(() => {})
+    .then(async () => {
+      const response = await fetch("/api/library/state", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(snapshot),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error || `Saving library metadata returned ${response.status}`);
+      }
+    })
+    .catch((error) => {
+      console.warn("Could not persist PHASESHIFT library metadata to disk", error);
+    });
+}
+
+async function loadPersistentState() {
+  let legacySaved = null;
+  try {
+    legacySaved = JSON.parse(localStorage.getItem("pulsegrid-meta-v2") || "null");
+  } catch (error) {
+    console.warn("Could not read the legacy browser metadata cache", error);
+  }
+
+  const hasLegacyState = Boolean(
+    legacySaved
+    && ((legacySaved.tracks && Object.keys(legacySaved.tracks).length)
+      || (legacySaved.crates && Object.keys(legacySaved.crates).length)),
+  );
+
+  try {
+    const response = await fetch("/api/library/state", { cache: "no-store" });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.ok || !payload.state) {
+      throw new Error(payload.error || `Local library state returned ${response.status}`);
+    }
+
+    const serverState = payload.state;
+    const hasServerState = Boolean(
+      (serverState.tracks && Object.keys(serverState.tracks).length)
+      || (serverState.crates && Object.keys(serverState.crates).length),
+    );
+    const saved = !hasServerState && hasLegacyState ? legacySaved : serverState;
     state.persistedTrackMeta = saved.tracks && typeof saved.tracks === "object" ? saved.tracks : {};
     if (saved.crates && typeof saved.crates === "object") state.crates = saved.crates;
+    persistentStateNeedsMigration = !hasServerState && hasLegacyState;
+    return;
   } catch (error) {
-    console.warn("Could not restore PULSEGRID metadata", error);
+    console.warn("Could not load metadata from the local library store; trying the browser cache.", error);
+  }
+
+  if (legacySaved) {
+    state.persistedTrackMeta = legacySaved.tracks && typeof legacySaved.tracks === "object" ? legacySaved.tracks : {};
+    if (legacySaved.crates && typeof legacySaved.crates === "object") state.crates = legacySaved.crates;
   }
 }
 
@@ -5338,4 +5408,7 @@ window.addEventListener("beforeunload", () => {
 });
 
 window.PULSEGRID = state;
-initializeApp();
+initializeApp().catch((error) => {
+  console.error("PHASESHIFT could not initialize the DJ workstation", error);
+  toast("PHASESHIFT startup failed", error.message || String(error), "error");
+});
