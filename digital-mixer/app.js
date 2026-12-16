@@ -1809,6 +1809,14 @@ function bindLibraryControls() {
       return;
     }
 
+    const aiButton = event.target.closest("button[data-ai-analyse]");
+    if (aiButton) {
+      event.preventDefault();
+      event.stopPropagation();
+      void runAiAnalysis(track);
+      return;
+    }
+
     state.selectedTrackId = track.id;
 
     const loadButton = event.target.closest("button[data-load-deck]");
@@ -1931,7 +1939,7 @@ function trackRowHtml(track, index) {
       <td class="key-cell">${key}</td>
       <td>${formatClock(track.duration || 0)}</td>
       <td><div class="rating-stars">${rating}</div></td>
-      <td><div class="load-buttons"><button data-load-deck="A" title="Load to Deck A">A</button><button data-load-deck="B" title="Load to Deck B">B</button></div></td>
+      <td><div class="load-buttons"><button data-load-deck="A" title="Load to Deck A">A</button><button data-load-deck="B" title="Load to Deck B">B</button><button class="ai-analysis-button" data-ai-analyse title="${track.aiAnalysis ? "Re-run" : "Run"} CPU AI analysis" ${track.aiAnalyzing ? "disabled" : ""}>${track.aiAnalyzing ? "…" : track.aiAnalysis ? "AI ✓" : "AI"}</button></div></td>
       <td><button class="remove-track-button" data-remove-track title="Remove from PHASESHIFT library" aria-label="Remove ${escapeHtml(track.title)} from library">×</button></td>
     </tr>`;
 }
@@ -1976,6 +1984,7 @@ function createTrackFromLibraryRecord(record, file = null) {
   const savedAnalysis = record.analysisRecord || null;
   const analysis = savedAnalysis?.analysis || null;
   const track = {
+    aiAnalysis: record.aiAnalysisRecord?.analysis || null,
     id: record.id,
     title: record.title || record.originalName || "Untitled track",
     artist: record.artist || "Unknown artist",
@@ -2143,6 +2152,31 @@ function initializeAnalysisWorker() {
   } catch (error) {
     console.warn("Analysis worker unavailable", error);
     state.analysisWorker = null;
+  }
+}
+
+async function runAiAnalysis(track) {
+  if (!track || track.aiAnalyzing) return;
+  track.aiAnalyzing = true;
+  renderLibrary();
+  toast("PHASESHIFT-AI analysis started", `${track.artist} — ${track.title}`);
+  try {
+    const response = await fetch(`/api/ai/tracks/${encodeURIComponent(track.id)}/analyse`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      cache: "no-store",
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.ok || !payload.analysis) throw new Error(payload.error || `AI analysis failed (${response.status}).`);
+    track.aiAnalysis = payload.analysis;
+    const bpm = Number(payload.analysis.bpm);
+    const key = payload.analysis.key || "unknown key";
+    toast("AI analysis complete", `${Number.isFinite(bpm) ? `${bpm.toFixed(1)} BPM` : "BPM unavailable"} · ${key}`);
+  } catch (error) {
+    toast("AI analysis unavailable", error.message || String(error), "error");
+  } finally {
+    track.aiAnalyzing = false;
+    renderLibrary();
   }
 }
 
