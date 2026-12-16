@@ -14,7 +14,7 @@ let baseUrl;
 let cookie;
 
 async function startServer() {
-  dataDirectory = await mkdtemp(join(tmpdir(), "phaseshift-library-test-"));
+  if (!dataDirectory) dataDirectory = await mkdtemp(join(tmpdir(), "phaseshift-library-test-"));
   const token = randomBytes(24).toString("hex");
   processHandle = spawn(process.execPath, [serverPath], {
     cwd: root,
@@ -62,6 +62,20 @@ async function startServer() {
   assert.ok(setCookie?.includes("phaseshift_session="), "desktop HTML response must set an HttpOnly app session");
   cookie = setCookie.split(";")[0];
   return token;
+}
+
+async function stopServer() {
+  const child = processHandle;
+  if (!child) return;
+  await new Promise((resolvePromise) => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resolvePromise();
+      return;
+    }
+    child.once("exit", resolvePromise);
+    child.kill();
+  });
+  processHandle = null;
 }
 
 async function api(path, options = {}) {
@@ -130,6 +144,14 @@ test("persistent library import, duplicate detection, playback range, analysis a
   const persistedState = await readState.json();
   assert.equal(persistedState.state.tracks[trackId].rating, 5);
   assert.deepEqual(persistedState.state.crates["Weekend Set"], [trackId]);
+
+  // Restart the local server with the same app-data folder but a new loopback port and session token.
+  await stopServer();
+  await startServer();
+  const stateAfterRestart = await api("/api/library/state");
+  const restartedState = await stateAfterRestart.json();
+  assert.equal(restartedState.state.tracks[trackId].rating, 5);
+  assert.deepEqual(restartedState.state.crates["Weekend Set"], [trackId]);
 
   const duplicate = await api("/api/library/import", {
     method: "POST",
