@@ -246,14 +246,77 @@ async function listLibraryTracks(res) {
   const records = await readLibraryIndex();
   const tracks = await Promise.all(records.map(async (track) => {
     let analysisRecord = null;
+    let aiAnalysisRecord = null;
     try {
       analysisRecord = JSON.parse(await readFile(join(LIBRARY_ROOT, `${track.id}.analysis.json`), "utf8"));
     } catch (error) {
       if (error.code !== "ENOENT") console.warn(`Could not read saved analysis for ${track.id}:`, error.message);
     }
-    return { ...track, audioUrl: libraryAudioUrl(track.id), analysisRecord };
+    try {
+      aiAnalysisRecord = JSON.parse(await readFile(join(LIBRARY_ROOT, `${track.id}.ai-analysis.json`), "utf8"));
+    } catch (error) {
+      if (error.code !== "ENOENT") console.warn(`Could not read saved AI analysis for ${track.id}:`, error.message);
+    }
+    return { ...track, audioUrl: libraryAudioUrl(track.id), analysisRecord, aiAnalysisRecord };
   }));
   json(res, 200, { ok: true, tracks });
+}
+
+const AI_SERVICE_URL = String(process.env.PHASESHIFT_AI_URL || "").replace(/\/$/, "");
+const AI_SERVICE_TOKEN = String(process.env.PHASESHIFT_AI_TOKEN || "");
+
+const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
+
+async function analyseLibraryTrackWithAi(trackId) {
+  if (!AI_SERVICE_URL || !AI_SERVICE_TOKEN) throw httpError(503, "PHASESHIFT-AI is not installed or running. Use Tools > Set up / repair track analysis, then restart PHASESHIFT.");
+  if (!/^[0-9a-f-]{36}$/i.test(trackId)) throw httpError(400, "Invalid library track ID.");
+  const records = await readLibraryIndex();
+  const track = records.find((item) => item.id === trackId);
+  if (!track) throw httpError(404, "Track is not in the library.");
+  const audioPath = resolve(LIBRARY_ROOT, track.fileName);
+  if (!audioPath.startsWith(`${LIBRARY_ROOT}${sep}`) || !existsSync(audioPath)) {
+    throw httpError(404, "The original audio file is missing from the PHASESHIFT library.");
+  }
+
+  const headers = { authorization: `Bearer ${AI_SERVICE_TOKEN}`, "content-type": "application/json" };
+  const created = await fetch(`${AI_SERVICE_URL}/api/v1/tracks/analyse`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ audio_path: audioPath }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const createdBody = await created.json().catch(() => ({}));
+  if (!created.ok || !createdBody.job_id) {
+    throw httpError(created.status || 502, createdBody.error || createdBody.detail || "The AI service could not start track analysis.");
+  }
+
+  const deadline = Date.now() + 20 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await sleep(500);
+    const response = await fetch(`${AI_SERVICE_URL}/api/v1/jobs/${encodeURIComponent(createdBody.job_id)}`, {
+      headers: { authorization: `Bearer ${AI_SERVICE_TOKEN}` },
+      signal: AbortSignal.timeout(15000),
+    });
+    const job = await response.json().catch(() => ({}));
+    if (!response.ok) throw httpError(response.status || 502, job.error || "Could not read AI analysis job status.");
+    if (job.status === "completed" && job.result) {
+      const result = job.result;
+      const destination = join(LIBRARY_ROOT, `${trackId}.ai-analysis.json`);
+      const temporary = `${destination} .${randomUUID()} .tmp`.replaceAll(" ", "");
+      await writeFile(temporary, JSON.stringify({ analysis: result, analysedAt: new Date().toISOString() }), { encoding: "utf8", flag: "wx" });
+      await rename(temporary, destination);
+      return result;
+    }
+    if (job.status === "failed" || job.status === "cancelled") {
+      throw httpError(422, job.error || job.message || "AI analysis did not complete.");
+    }
+  }
+  throw httpError(504, "AI analysis took too long. You can try again.");
+}
+
+async function runAiAnalysisRoute(req, res, trackId) {
+  const result = await analyseLibraryTrackWithAi(trackId);
+  json(res, 200, { ok: true, trackId, analysis: result });
 }
 
 async function saveLibraryAnalysis(req, res, trackId) {
@@ -284,6 +347,7 @@ async function removeLibraryTrack(res, trackId) {
   await Promise.all([
     unlink(join(LIBRARY_ROOT, track.fileName)).catch((error) => { if (error.code !== "ENOENT") throw error; }),
     unlink(join(LIBRARY_ROOT, `${trackId}.analysis.json`)).catch((error) => { if (error.code !== "ENOENT") throw error; }),
+    unlink(join(LIBRARY_ROOT, `${trackId}.ai-analysis.json`)).catch((error) => { if (error.code !== "ENOENT") throw error; }),
   ]);
   json(res, 200, { ok: true, removed: trackId });
 }
@@ -829,6 +893,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/library") {
       await listLibraryTracks(res);
+      return;
+    }
+    const aiAnalysisMatch = /^\/api\/ai\/tracks\/([0-9a-f-]+)\/analyse$/i.exec(url.pathname);
+    if (req.method === "POST" && aiAnalysisMatch) {
+      await runAiAnalysisRoute(req, res, aiAnalysisMatch[1]);
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/library/import") {
