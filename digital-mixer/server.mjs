@@ -758,7 +758,7 @@ async function serveStatic(req, res, url) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
   try {
-    if (url.pathname.startsWith("/api/") && url.pathname !== "/api/health") {
+    if (url.pathname.startsWith("/api/")) {
       if (!hasSessionCookie(req)) {
         json(res, 401, { ok: false, error: "Local app session expired. Reload PHASESHIFT and try again." });
         return;
