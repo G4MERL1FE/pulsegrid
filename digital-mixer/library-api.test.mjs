@@ -25,6 +25,7 @@ async function startServer() {
       PULSEGRID_PORT: "0",
       PULSEGRID_DATA_DIR: dataDirectory,
       PULSEGRID_SESSION_TOKEN: token,
+      PULSEGRID_PYTHON: process.execPath,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
