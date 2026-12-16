@@ -979,6 +979,9 @@ function initializeApp() {
   bindLibraryControls();
   window.phaseShift?.onAddTracks?.(() => $("#fileInput")?.click());
   window.phaseShift?.onAddFolder?.(() => $("#folderFileInput")?.click());
+  window.phaseShift?.onSetupError?.((message) => {
+    toast("Track analysis setup could not start", String(message || "Check the PHASESHIFT installation."), "error");
+  });
   bindSetCreationControls();
   bindGlobalControls();
   initializeKnobs();
