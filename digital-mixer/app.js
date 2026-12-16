@@ -2845,12 +2845,12 @@ function renderSetCreationReadiness() {
     if (createButton) { createButton.textContent = "ENGINE OFFLINE"; createButton.disabled = true; }
   } else if (analyzing) {
     if (warningTitle) warningTitle.textContent = "BUILDING CUE MAPS";
-    if (warningCopy) warningCopy.textContent = `${analyzing}  track(s) analysing BPM, key, structure and drop cues.`;
+    if (warningCopy) warningCopy.textContent = `${analyzing} track${analyzing === 1 ? "" : "s"} analysing BPM, key, structure and drop cues.`;
     if (createButton) { createButton.textContent = `WAIT FOR ${analyzing}`; createButton.disabled = true; }
   } else if (cue < total) {
     const pending = state.tracks.filter((track) => !track.analyzed).length;
     if (warningTitle) warningTitle.textContent = cue ? "LIMITED STRUCTURE-SAFE MATERIAL" : "STRUCTURE MAPS NOT READY";
-    if (warningCopy) warningCopy.textContent = cue ? `${cue}  track(s) have usable structure maps; Cue 5/8 will be generated during set creation.` : `${pending || total}  track(s) still need structure analysis.`;
+    if (warningCopy) warningCopy.textContent = cue ? `${cue} track${cue === 1 ? "" : "s"} have usable structure maps; Cue 5/8 will be generated during set creation.` : `${pending || total} track${pending + (cue ? 0 : 0) === 1 ? "" : "s"} still need structure analysis.`;
     if (createButton) {
       createButton.textContent = pending ? `ANALYZE ${pending} TRACK${pending === 1 ? "" : "S"}` : cue ? `CREATE WITH ${cue} READY` : "NO CUE-READY TRACKS";
       createButton.disabled = !pending && !cue;
@@ -2858,7 +2858,7 @@ function renderSetCreationReadiness() {
   } else {
     warning?.classList.add("ready");
     if (warningTitle) warningTitle.textContent = "SOURCE READY";
-    if (warningCopy) warningCopy.textContent = `${cue}  track(s) have build / drop / tail / outro maps; Cue 5/8 will be generated from adjacent transitions.`;
+    if (warningCopy) warningCopy.textContent = `${cue} track${cue === 1 ? "" : "s"} have build / drop / tail / outro maps; Cue 5/8 will be generated from adjacent transitions.`;
     if (createButton) { createButton.textContent = `CREATE WITH ${cue} READY`; createButton.disabled = false; }
   }
 }
