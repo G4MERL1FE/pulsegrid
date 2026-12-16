@@ -2474,7 +2474,7 @@ function bindSetCreationControls() {
       button.classList.toggle("active");
       const active = $$("#constraintChips [data-prompt-chip].active").map((item) => item.dataset.promptChip);
       const textarea = $("#setRequest");
-      const base = textarea.value.trim().replace(/\s*·\s*(30 ± 5 分钟|festival cue moments|melodic 为主，穿插 heavy bursts|drop 必须完整|harmonic safe，不要 vocal clash|emotional finale)/g, "");
+      const base = textarea.value.trim().replace(/\s*·\s*(30 ± 5 minutes|festival cue moments|melodic with heavy bursts|complete drops|harmonic safe, no vocal clash|emotional finale)/g, "");
       textarea.value = [base, ...active].filter(Boolean).join(" · ");
       state.setRequest = textarea.value;
       renderSetRequestUnderstanding();
@@ -2814,7 +2814,7 @@ function parseSetRequest(text = state.setRequest) {
 function renderSetRequestUnderstanding() {
   const parsed = parseSetRequest();
   const node = $("#understoodRequest");
-  if (node) node.textContent = parsed.request ? parsed.summary : "等待输入 set 需求";
+  if (node) node.textContent = parsed.request ? parsed.summary : "Waiting for set brief";
 }
 
 function renderSetCreationReadiness() {
@@ -2837,20 +2837,20 @@ function renderSetCreationReadiness() {
   warning?.classList.remove("ready");
   if (!total) {
     if (warningTitle) warningTitle.textContent = "NO SOURCE AUDIO";
-    if (warningCopy) warningCopy.textContent = "先上传歌曲；默认 Library 不包含任何虚构歌单或音轨。";
+    if (warningCopy) warningCopy.textContent = "Add your own tracks first. PHASESHIFT never fills your library with fictional songs or playlists.";
     if (createButton) { createButton.textContent = "ADD MUSIC"; createButton.disabled = false; }
   } else if (!state.analyzerReady) {
     if (warningTitle) warningTitle.textContent = "ANALYSIS ENGINE OFFLINE";
-    if (warningCopy) warningCopy.textContent = "请使用项目启动服务；浏览器不会用虚构 cue map 代替 bass-set-maker。";
+    if (warningCopy) warningCopy.textContent = "Start the local analysis service to generate real structure maps. PHASESHIFT will not invent cue points.";
     if (createButton) { createButton.textContent = "ENGINE OFFLINE"; createButton.disabled = true; }
   } else if (analyzing) {
     if (warningTitle) warningTitle.textContent = "BUILDING CUE MAPS";
-    if (warningCopy) warningCopy.textContent = `${analyzing} 首歌曲正在读取 BPM、Key、结构与 drop cue。`;
+    if (warningCopy) warningCopy.textContent = `${analyzing}  track(s) analysing BPM, key, structure and drop cues.`;
     if (createButton) { createButton.textContent = `WAIT FOR ${analyzing}`; createButton.disabled = true; }
   } else if (cue < total) {
     const pending = state.tracks.filter((track) => !track.analyzed).length;
     if (warningTitle) warningTitle.textContent = cue ? "LIMITED STRUCTURE-SAFE MATERIAL" : "STRUCTURE MAPS NOT READY";
-    if (warningCopy) warningCopy.textContent = cue ? `${cue} 首结构可直接编排；Cue 5/8 会在 Set Creation 时生成。` : `${pending || total} 首歌曲仍需要 bass-set-maker 结构分析。`;
+    if (warningCopy) warningCopy.textContent = cue ? `${cue}  track(s) have usable structure maps; Cue 5/8 will be generated during set creation.` : `${pending || total}  track(s) still need structure analysis.`;
     if (createButton) {
       createButton.textContent = pending ? `ANALYZE ${pending} TRACK${pending === 1 ? "" : "S"}` : cue ? `CREATE WITH ${cue} READY` : "NO CUE-READY TRACKS";
       createButton.disabled = !pending && !cue;
@@ -2858,7 +2858,7 @@ function renderSetCreationReadiness() {
   } else {
     warning?.classList.add("ready");
     if (warningTitle) warningTitle.textContent = "SOURCE READY";
-    if (warningCopy) warningCopy.textContent = `${cue} 首歌曲已有 build / drop / tail / outro 结构；Cue 5/8 将由相邻转场生成。`;
+    if (warningCopy) warningCopy.textContent = `${cue}  track(s) have build / drop / tail / outro maps; Cue 5/8 will be generated from adjacent transitions.`;
     if (createButton) { createButton.textContent = `CREATE WITH ${cue} READY`; createButton.disabled = false; }
   }
 }
