@@ -3028,6 +3028,10 @@ function renderSetCreationReadiness() {
     if (warningTitle) warningTitle.textContent = "ANALYSIS ENGINE OFFLINE";
     if (warningCopy) warningCopy.textContent = "Choose Tools → Set up track analysis, then restart PHASESHIFT. Manual mixing and your library remain available.";
     if (createButton) { createButton.textContent = "ENGINE OFFLINE"; createButton.disabled = true; }
+  } else if (analyzing && cue > 0) {
+    if (warningTitle) warningTitle.textContent = "READY TRACKS AVAILABLE";
+    if (warningCopy) warningCopy.textContent = `${cue} analysed track${cue === 1 ? "" : "s"} are ready for set creation. ${analyzing} other track${analyzing === 1 ? "" : "s"} will continue analysing in the background.`;
+    if (createButton) { createButton.textContent = `CREATE WITH ${cue} READY`; createButton.disabled = false; }
   } else if (analyzing) {
     if (warningTitle) warningTitle.textContent = "BUILDING CUE MAPS";
     if (warningCopy) warningCopy.textContent = `${analyzing} track${analyzing === 1 ? "" : "s"} analysing BPM, key, structure and drop cues.`;

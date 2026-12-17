@@ -3898,3 +3898,120 @@ body.layout-resizing * {
   border-color: rgba(95, 169, 197, 0.72);
   color: #b7e5f3;
 }
+
+/* PHASESHIFT desktop layout: prioritise a readable, usable music library. */
+@media (min-width: 1024px) {
+  .app-shell {
+    grid-template-rows:
+      46px
+      minmax(300px, 1fr)
+      9px
+      minmax(320px, var(--library-height, clamp(340px, 52vh, 480px)));
+  }
+
+  .track-table th {
+    height: 30px;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    padding-inline: 10px;
+  }
+
+  .track-table tbody tr {
+    height: 48px;
+  }
+
+  .track-table td {
+    font-size: 10px;
+    padding-inline: 10px;
+  }
+
+  .track-cell {
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .mini-art {
+    width: 26px;
+    height: 26px;
+  }
+
+  .track-names strong {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  .track-names span {
+    margin-top: 3px;
+    font-size: 9px;
+  }
+
+  .bpm-cell strong,
+  .key-cell strong {
+    font-size: 11px;
+  }
+
+  .tag-chip {
+    height: 19px;
+    font-size: 8px;
+  }
+
+  .search-box input {
+    font-size: 11px;
+  }
+
+  .browser-toolbar,
+  .library-title-row {
+    min-height: 48px;
+  }
+
+  .overview-wrap {
+    height: 26px;
+  }
+
+  .wave-stack {
+    grid-template-rows: 26px minmax(48px, 1fr);
+  }
+
+  .deck {
+    grid-template-rows:
+      54px
+      minmax(74px, 0.34fr)
+      24px
+      9px
+      minmax(110px, 0.66fr)
+      var(--fx-rack-row);
+  }
+
+  .deck-workspace {
+    min-height: 0;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 800px) {
+  .app-shell {
+    grid-template-rows:
+      42px
+      minmax(285px, 1fr)
+      9px
+      minmax(300px, var(--library-height, clamp(320px, 50vh, 400px)));
+  }
+
+  .deck {
+    grid-template-rows:
+      48px
+      minmax(62px, 0.34fr)
+      22px
+      9px
+      minmax(100px, 0.66fr)
+      var(--fx-rack-row);
+  }
+
+  .track-table tbody tr {
+    height: 44px;
+  }
+
+  .track-table th {
+    height: 27px;
+  }
+}
+
