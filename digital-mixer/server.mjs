@@ -1,6 +1,6 @@
 import http from "node:http";
 import { createReadStream, createWriteStream, existsSync } from "node:fs";
-import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, delimiter, extname, isAbsolute, join, normalize, resolve, sep } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -406,7 +406,7 @@ function safeName(value, fallback = "track.wav") {
 }
 
 function commandEnv(jobRoot) {
-  const cacheRoot = join(jobRoot, ".cache");
+  const cacheRoot = process.env.XDG_CACHE_HOME || join(jobRoot, ".cache");
   const commandPaths = [join(ROOT, "tools", "rubberband", "bin")];
   if (process.platform === "darwin") commandPaths.push("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin");
   else if (process.platform !== "win32") commandPaths.push("/usr/local/bin", "/usr/bin", "/bin");
@@ -582,20 +582,27 @@ async function analyzeTrack(req, res, url) {
   const uploadRoot = join(jobRoot, "uploads");
   const originalName = safeName(req.headers["x-file-name"] || url.searchParams.get("filename"));
   const extension = extname(originalName) || ".wav";
-  const uploadName = `${safeName(req.headers["x-track-id"] || "track", "track").replace(/\.[^.]+$/, "")}-${jobId.slice(0, 8)}${extension}`;
+  const uploadName = `${safeName(req.headers["x-track-id"] || "track", "track").replace(/\\.[^.]+$/, "")}-${jobId.slice(0, 8)}${extension}`;
   const uploadPath = join(uploadRoot, uploadName);
 
-  await receiveAudio(req, uploadPath);
-  await runMaker(jobRoot, ["ingest", "--project", jobRoot, uploadPath]);
-  await runMaker(jobRoot, ["analyze", "--project", jobRoot, "--genre", "melodic-heavy-bass", "--analyzer", "heuristic"]);
+  try {
+    await receiveAudio(req, uploadPath);
+    await runMaker(jobRoot, ["ingest", "--project", jobRoot, uploadPath]);
+    await runMaker(jobRoot, ["analyze", "--project", jobRoot, "--genre", "melodic-heavy-bass", "--analyzer", "heuristic"]);
 
-  const files = (await readdir(join(jobRoot, "analysis"))).filter((name) => name.endsWith(".json"));
-  if (files.length !== 1) throw new Error(`Expected one analysis result, found ${files.length}`);
-  const analysis = JSON.parse(await readFile(join(jobRoot, "analysis", files[0]), "utf8"));
-  analysis.original_filename = originalName;
-  analysis.ui_track_id = String(req.headers["x-track-id"] || "");
-  analysis.analysis_job_id = jobId;
-  json(res, 200, { ok: true, analysis });
+    const files = (await readdir(join(jobRoot, "analysis"))).filter((name) => name.endsWith(".json"));
+    if (files.length !== 1) throw new Error(`Expected one analysis result, found ${files.length}`);
+    const analysis = JSON.parse(await readFile(join(jobRoot, "analysis", files[0]), "utf8"));
+    analysis.original_filename = originalName;
+    analysis.ui_track_id = String(req.headers["x-track-id"] || "");
+    json(res, 200, { ok: true, analysis });
+  } finally {
+    // Analysis results are returned to the library client; intermediate audio,
+    // extracted files and per-job caches are disposable and must not accumulate.
+    await rm(jobRoot, { recursive: true, force: true }).catch((error) => {
+      console.warn(`Could not clean temporary analysis job ${jobId}:`, error.message);
+    });
+  }
 }
 
 function normalizeAnalysisForPlan(item, index) {
