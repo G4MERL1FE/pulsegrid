@@ -2671,13 +2671,18 @@ function bindSetCreationControls() {
       $("#fileInput")?.click();
       return;
     }
+    const ready = state.tracks.filter((track) => track.cueReady && track.bassAnalysis);
+    if (ready.length) {
+      await createSetPlan();
+      return;
+    }
     const pending = state.tracks.filter((track) => !track.analyzed && !track.analyzing);
     if (pending.length) {
       pending.forEach(queueAnalysis);
-      toast("Structure analysis queued", `${pending.length} tracks will be analyzed by bass-set-maker before planning.`);
+      toast("Structure analysis queued", `${pending.length} tracks queued. Set creation will unlock as soon as a usable track analysis completes.`);
       return;
     }
-    await createSetPlan();
+    toast("No structure-ready tracks", "Wait for at least one successful track analysis before creating a set.", "error");
   });
 
   $("#autoPlayButton")?.addEventListener("click", () => {
@@ -3028,18 +3033,20 @@ function renderSetCreationReadiness() {
     if (warningTitle) warningTitle.textContent = "ANALYSIS ENGINE OFFLINE";
     if (warningCopy) warningCopy.textContent = "Choose Tools → Set up track analysis, then restart PHASESHIFT. Manual mixing and your library remain available.";
     if (createButton) { createButton.textContent = "ENGINE OFFLINE"; createButton.disabled = true; }
-  } else if (analyzing) {
+  } else if (analyzing && cue === 0) {
     if (warningTitle) warningTitle.textContent = "BUILDING CUE MAPS";
-    if (warningCopy) warningCopy.textContent = `${analyzing} track${analyzing === 1 ? "" : "s"} analysing BPM, key, structure and drop cues.`;
-    if (createButton) { createButton.textContent = `WAIT FOR ${analyzing}`; createButton.disabled = true; }
+    if (warningCopy) warningCopy.textContent = `${analyzing} track${analyzing === 1 ? "" : "s"} analysing BPM, key, structure and drop cues. Set creation becomes available as soon as the first usable cue map is ready.`;
+    if (createButton) { createButton.textContent = `WAIT FOR FIRST READY TRACK`; createButton.disabled = true; }
   } else if (cue < total) {
-    const pending = state.tracks.filter((track) => !track.analyzed).length;
-    const pendingCount = pending || total;
-    if (warningTitle) warningTitle.textContent = cue ? "LIMITED STRUCTURE-SAFE MATERIAL" : "STRUCTURE MAPS NOT READY";
-    if (warningCopy) warningCopy.textContent = cue ? `${cue} track${cue === 1 ? "" : "s"} have usable structure maps; Cue 5/8 will be generated during set creation.` : `${pendingCount} track${pendingCount === 1 ? "" : "s"} still need structure analysis.`;
+    const pending = state.tracks.filter((track) => !track.analyzed && !track.analyzing).length;
+    const scanning = state.tracks.filter((track) => track.analyzing).length;
+    if (warningTitle) warningTitle.textContent = cue ? "READY TRACKS AVAILABLE" : "STRUCTURE MAPS NOT READY";
+    if (warningCopy) warningCopy.textContent = cue
+      ? `${cue} structure-ready tracks can be used now; ${scanning} still scanning and ${pending} waiting. Background analysis will continue while you create the set.`
+      : `${scanning + pending} track${scanning + pending === 1 ? "" : "s"} still need structure analysis.`;
     if (createButton) {
-      createButton.textContent = pending ? `ANALYZE ${pending} TRACK${pending === 1 ? "" : "S"}` : cue ? `CREATE WITH ${cue} READY` : "NO CUE-READY TRACKS";
-      createButton.disabled = !pending && !cue;
+      createButton.textContent = cue ? `CREATE WITH ${cue} READY` : pending ? `ANALYZE ${pending} TRACK${pending === 1 ? "" : "S"}` : `SCANNING ${scanning}`;
+      createButton.disabled = cue === 0 && pending === 0;
     }
   } else {
     warning?.classList.add("ready");
