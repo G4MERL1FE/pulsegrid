@@ -1630,6 +1630,25 @@ function updateKnobVisual(control, value) {
   control.setAttribute("aria-valuenow", String(Math.round(value * 100) / 100));
 }
 
+async function phaseshiftPrompt(title, initialValue = "") {
+  let dialog = $("#phaseshiftPrompt");
+  if (!dialog) {
+    dialog = document.createElement("dialog");
+    dialog.id = "phaseshiftPrompt";
+    dialog.style.cssText = "width:min(420px,calc(100vw - 32px));border:1px solid #53616b;border-radius:10px;padding:22px;background:#111820;color:#eef4f7;box-shadow:0 20px 70px #000b";
+    dialog.innerHTML = '<form method="dialog" style="display:grid;gap:14px"><strong id="phaseshiftPromptTitle" style="font:600 14px system-ui;letter-spacing:.08em"></strong><input id="phaseshiftPromptInput" autocomplete="off" style="padding:12px;background:#080d12;color:#fff;border:1px solid #53616b;border-radius:6px;font:14px system-ui"><div style="display:flex;justify-content:flex-end;gap:8px"><button value="cancel">CANCEL</button><button value="ok">SAVE</button></div></form>';
+    document.body.append(dialog);
+  }
+  $("#phaseshiftPromptTitle", dialog).textContent = title;
+  const input = $("#phaseshiftPromptInput", dialog);
+  input.value = initialValue;
+  dialog.returnValue = "cancel";
+  dialog.showModal();
+  input.focus();
+  input.select();
+  return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok" ? input.value : null), { once: true }));
+}
+
 function bindGlobalControls() {
   $("#enableAudioButton")?.addEventListener("click", ensureAudio);
   $("#fullscreenButton")?.addEventListener("click", () => {
@@ -1922,6 +1941,21 @@ function bindLibraryControls() {
       return;
     }
 
+    const genreChip = event.target.closest(".genre-chip");
+    if (genreChip) {
+      event.preventDefault();
+      event.stopPropagation();
+      void (async () => {
+        const next = await phaseshiftPrompt("TRACK GENRES · COMMA SEPARATED", (track.genres || []).join(", "));
+        if (next != null) {
+          track.genres = [...new Set(next.split(",").map((value) => value.trim()).filter(Boolean))];
+          savePersistentState();
+          renderLibrary();
+        }
+      })();
+      return;
+    }
+
     state.selectedTrackId = track.id;
 
     const loadButton = event.target.closest("button[data-load-deck]");
@@ -2076,7 +2110,7 @@ function trackRowHtml(track, index) {
         </div>
       </td>
       <td><span class="tag-chip" style="--tag-color:${escapeHtml(tagColor)}" title="Double-click to edit character tag">${escapeHtml(track.tag || "UNTAGGED")}</span></td>
-      <td><span class="genre-chip" title="Double-click to edit genre">${escapeHtml((track.genres || []).join(" · ") || "ADD GENRE")}</span></td>
+      <td><span class="genre-chip" title="Click to edit genre">${escapeHtml((track.genres || []).join(" · ") || "ADD GENRE")}</span></td>
       <td class="bpm-cell">${analysis}</td>
       <td class="key-cell">${key}</td>
       <td>${formatClock(track.duration || 0)}</td>
