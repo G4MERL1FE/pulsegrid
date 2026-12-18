@@ -4067,7 +4067,10 @@ async function startAutoPlay() {
   if (!plan?.moments?.length || state.setAuto.active || state.setEdit.busy) return;
   const issues = validateAutoPlayCues(plan);
   if (issues.length) {
-    toast("Auto Play is not ready", issues[0], "error");
+    state.aiDjEnabled = false;
+    const aiButton = $("#aiDjToggle");
+    if (aiButton) { aiButton.classList.remove("enabled"); aiButton.setAttribute("aria-pressed", "false"); aiButton.innerHTML = "<i></i> AI DJ <b>OFF</b>"; }
+    toast("AI DJ is not ready", issues[0], "error");
     return;
   }
   const first = plan.moments[0];
@@ -4112,6 +4115,9 @@ async function startAutoPlay() {
     state.setAuto.active = false;
     state.setAuto.transitioning = false;
     state.setAuto.runId += 1;
+    state.aiDjEnabled = false;
+    const aiButton = $("#aiDjToggle");
+    if (aiButton) { aiButton.classList.remove("enabled"); aiButton.setAttribute("aria-pressed", "false"); aiButton.innerHTML = "<i></i> AI DJ <b>OFF</b>"; }
     cancelDeckMomentLoads();
     updateAutoPlayUi("CUE REVIEW");
     renderSetlist();
