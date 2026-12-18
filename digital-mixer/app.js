@@ -3143,6 +3143,9 @@ function parseSetRequest(text = state.setRequest) {
   const request = String(text || "").trim();
   const genreOptions = ["Progressive House", "Melodic Techno", "Hard Techno", "Tech House", "Deep House", "Drum & Bass", "Techno", "Trance"];
   const requestedGenres = genreOptions.filter((genre) => request.toLowerCase().includes(genre.toLowerCase()));
+  if (requestedGenres.some((genre) => genre !== "Techno" && genre.toLowerCase().includes("techno"))) {
+    requestedGenres.splice(requestedGenres.indexOf("Techno"), 1);
+  }
   const exclusiveBpmMatch = request.match(/\b(?:over|above|faster\s+than|>)\s*(\d{2,3})\s*(?:bpm)?\b/i);
   const inclusiveBpmMatch = request.match(/\b(?:at\s+least|minimum|min\.?|from)\s*(\d{2,3})\s*bpm\b|\b(\d{2,3})\s*\+\s*bpm\b/i);
   const bpmMatch = exclusiveBpmMatch || inclusiveBpmMatch;
