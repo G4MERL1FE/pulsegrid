@@ -15,7 +15,7 @@
   "scripts": {
     "start": "node digital-mixer/server.mjs",
     "test": "node --test digital-mixer/*.test.mjs",
-    "check": "node --check digital-mixer/server.mjs && node --check digital-mixer/app.js && node --check digital-mixer/analysis-worker.js && node --check digital-mixer/pitch-processor.js"
+    "check": "node --check digital-mixer/server.mjs && node --check digital-mixer/app.js && node --check digital-mixer/analysis-worker.js && node --check digital-mixer/pitch-processor.js && node --check digital-mixer/recording-processor.js"
   },
   "engines": {
     "node": ">=22"

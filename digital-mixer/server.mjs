@@ -563,7 +563,7 @@ async function exportRecording(req, res, url) {
         "-f", "f32le", "-ar", String(sampleRate), "-ac", "2", "-i", "pipe:0",
         "-map", "0:a:0", "-vn", "-c:a", selected.codec,
         ...(format === "mp3" ? ["-b:a", "320k"] : []),
-        ...(format === "flac" ? ["-compression_level", "8"] : []),
+        ...(format === "flac" ? ["-compression_level", "8", "-bits_per_raw_sample", "24"] : []),
         "-f", selected.extension, outputPath,
       ], { windowsHide: true, stdio: ["pipe", "ignore", "pipe"] });
       let stderr = "";
