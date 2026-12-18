@@ -714,7 +714,32 @@ async function createPlan(req, res) {
   const jobRoot = join(RUNTIME_ROOT, jobId);
   const analysisRoot = join(jobRoot, "analysis");
   await mkdir(analysisRoot, { recursive: true });
-  const normalized = body.tracks.map(normalizeAnalysisForPlan);
+  let normalized = body.tracks.map(normalizeAnalysisForPlan);
+  const minBpm = Number.isFinite(Number(body.minBpm)) && body.minBpm !== null ? Number(body.minBpm) : null;
+  const maxBpm = Number.isFinite(Number(body.maxBpm)) && body.maxBpm !== null ? Number(body.maxBpm) : null;
+  const minBpmExclusive = Boolean(body.minBpmExclusive);
+  const bpmConstrained = minBpm !== null || maxBpm !== null;
+  const bpmOf = (track) => Number(track.bpm);
+  if (bpmConstrained) {
+    const invalid = normalized.filter((track) => {
+      const bpm = bpmOf(track);
+      return !Number.isFinite(bpm) || bpm <= 0
+        || (minBpm !== null && (minBpmExclusive ? bpm <= minBpm : bpm < minBpm))
+        || (maxBpm !== null && bpm > maxBpm);
+    });
+    if (body.preserveOrder || body.mode === "ordered-rebuild") {
+      if (invalid.length) throw httpError(422, "Your ordered crate contains tracks without a usable BPM or outside the requested BPM limit. Adjust the crate or change the brief.");
+    } else {
+      normalized = normalized.filter((track) => {
+        const bpm = bpmOf(track);
+        return Number.isFinite(bpm) && bpm > 0
+          && (minBpm === null || (minBpmExclusive ? bpm > minBpm : bpm >= minBpm))
+          && (maxBpm === null || bpm <= maxBpm);
+      });
+      if (!normalized.length) throw httpError(422, "No analysed tracks meet the requested BPM limit. Analyse more tracks or widen the BPM range.");
+    }
+  }
+  if (!normalized.length) throw httpError(422, "No tracks remain after applying the requested constraints.");
   const normalizedIds = normalized.map((item) => item.track_id);
   if (new Set(normalizedIds).size !== normalizedIds.length) throw new Error("Track IDs collide after normalization");
   await Promise.all(normalized.map((item, index) => writeFile(
@@ -739,6 +764,15 @@ async function createPlan(req, res) {
   await runMaker(jobRoot, ["audit-transitions", "--project", jobRoot]);
   const plan = JSON.parse(await readFile(join(jobRoot, "setplan", "set_plan.json"), "utf8"));
   const audit = JSON.parse(await readFile(join(jobRoot, "setplan", "transition_audit.json"), "utf8"));
+  if (bpmConstrained) {
+    const violations = (plan.tracks || []).filter((track) => {
+      const bpm = Number(track.bpm);
+      return !Number.isFinite(bpm) || bpm <= 0
+        || (minBpm !== null && (minBpmExclusive ? bpm <= minBpm : bpm < minBpm))
+        || (maxBpm !== null && bpm > maxBpm);
+    });
+    if (violations.length) throw httpError(422, "The planner produced tracks outside the requested BPM limit. No set was returned.");
+  }
   json(res, 200, {
     ok: true,
     jobId,
