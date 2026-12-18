@@ -3038,14 +3038,14 @@ function replaceSetMoment(index, trackId) {
   rebuildEditedSet(ids, `Replaced track ${String(index + 1).padStart(2, "0")} with ${replacement.title}`);
 }
 
-async function rebuildEditedSet(trackIds, actionLabel) {
+async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
   if (state.setAuto.active || state.setEdit.busy || !trackIds.length) return false;
   const tracks = trackIds.map((id) => state.tracks.find((track) => track.id === id)).filter(Boolean);
   if (tracks.length !== trackIds.length || tracks.some((track) => !track.cueReady || !track.bassAnalysis)) {
     toast("Tracklist edit rejected", "Every replacement must finish structure analysis first.", "error");
     return false;
   }
-  const parsed = state.setPlan?.parsed || parseSetRequest();
+  const parsed = options.useCurrentBrief ? parseSetRequest() : state.setPlan?.parsed || parseSetRequest();
   const constraintViolations = tracks.filter((track) => {
     if (parsed.minBpm && (parsed.minBpmExclusive ? Number(track.bpm) <= parsed.minBpm : Number(track.bpm) < parsed.minBpm)) return true;
     if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => {
@@ -3075,7 +3075,7 @@ async function rebuildEditedSet(trackIds, actionLabel) {
         mode: "ordered-rebuild",
         preserveOrder: true,
         clientRevision: requestId,
-        request: state.setPlan?.request || parsed.request,
+        request: options.useCurrentBrief ? parsed.request : state.setPlan?.request || parsed.request,
         targetMinutes: parsed.targetMinutes,
         toleranceMinutes: parsed.toleranceMinutes,
         profile: parsed.profile,
@@ -4984,7 +4984,7 @@ function setAiDjEnabled(enabled) {
       toast("Add tracks to this crate", "A manual AI DJ set needs at least two tracks in the selected crate.", "error");
       return;
     }
-    void rebuildEditedSet(orderedIds, `AI DJ takeover · ${crateName}`);
+    void rebuildEditedSet(orderedIds, `AI DJ takeover · ${crateName}`, { useCurrentBrief: true });
     return;
   }
   if (state.setPlan?.moments?.length) {
