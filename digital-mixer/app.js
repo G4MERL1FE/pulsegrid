@@ -3179,11 +3179,16 @@ function parseSetRequest(text = state.setRequest) {
   if (requestedGenres.some((genre) => genre !== "Techno" && genre.toLowerCase().includes("techno"))) {
     requestedGenres.splice(requestedGenres.indexOf("Techno"), 1);
   }
+  const bpmRangeMatch = request.match(/\b(?:between\s*)?(\d{2,3})\s*(?:-|–|to)\s*(\d{2,3})\s*bpm\b|\bbetween\s*(\d{2,3})\s*and\s*(\d{2,3})\s*bpm\b/i);
   const exclusiveBpmMatch = request.match(/\b(?:over|above|faster\s+than|>)\s*(\d{2,3})\s*(?:bpm)?\b/i);
-  const inclusiveBpmMatch = request.match(/\b(?:at\s+least|minimum|min\.?|from)\s*(\d{2,3})\s*bpm\b|\b(\d{2,3})\s*\+\s*bpm\b/i);
-  const bpmMatch = exclusiveBpmMatch || inclusiveBpmMatch;
-  const minBpm = bpmMatch ? Number(bpmMatch[1] || bpmMatch[2]) : null;
-  const minBpmExclusive = Boolean(exclusiveBpmMatch);
+  const inclusiveBpmMatch = request.match(/\b(?:at\s+least|minimum|min\.?|from|at)\s*(\d{2,3})\s*bpm\b|\b(\d{2,3})\s*\+\s*bpm\b/i);
+  const bareBpmMatch = request.match(/\b(\d{2,3})\s*bpm\b/i);
+  const rangeMin = bpmRangeMatch ? Number(bpmRangeMatch[1] || bpmRangeMatch[3]) : null;
+  const rangeMax = bpmRangeMatch ? Number(bpmRangeMatch[2] || bpmRangeMatch[4]) : null;
+  const bpmMatch = exclusiveBpmMatch || inclusiveBpmMatch || bareBpmMatch;
+  const minBpm = rangeMin ?? (bpmMatch ? Number(bpmMatch[1] || bpmMatch[2]) : null);
+  const maxBpm = rangeMax;
+  const minBpmExclusive = Boolean(exclusiveBpmMatch) && !bpmRangeMatch;
   const durationMatch = request.match(/(\d{1,3})\s*(?:±\s*(\d{1,2})\s*)?(?:分钟|min(?:ute)?s?|m\b)/i);
   const targetMinutes = clamp(Number(durationMatch?.[1]) || 30, 5, 180);
   const toleranceMinutes = clamp(Number(durationMatch?.[2]) || 5, 1, 15);
@@ -3197,13 +3202,14 @@ function parseSetRequest(text = state.setRequest) {
     toleranceMinutes,
     requestedGenres,
     minBpm,
+    maxBpm,
     minBpmExclusive,
     profile: festival ? "festival-cue-moments" : "melodic-heavy",
     festival,
     emotionalFinale,
     heavy,
     harmonicSafe,
-    summary: `${targetMinutes}±${toleranceMinutes}m / ${requestedGenres.join(", ") || (festival ? "festival cue moments" : "melodic-heavy")} / ${minBpm ? `${minBpmExclusive ? ">" : "≥"}${minBpm} BPM` : "any BPM"} / complete drops / ${harmonicSafe ? "harmonic safe" : "key flexible"}${emotionalFinale ? " / emotional finale" : ""}`,
+    summary: `${targetMinutes}±${toleranceMinutes}m / ${requestedGenres.join(", ") || (festival ? "festival cue moments" : "melodic-heavy")} / ${minBpm ? `${minBpmExclusive ? ">" : "≥"}${minBpm}${maxBpm ? `–${maxBpm}` : ""} BPM` : "any BPM"} / complete drops / ${harmonicSafe ? "harmonic safe" : "key flexible"}${emotionalFinale ? " / emotional finale" : ""}`,
   };
 }
 
