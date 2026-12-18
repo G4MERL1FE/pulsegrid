@@ -2005,12 +2005,17 @@ function renderLibrary() {
     tracks = tracks.filter((track) => [track.title, track.artist, track.tag, ...(track.genres || []), track.key, track.camelot].some((value) => String(value || "").toLowerCase().includes(search)));
   }
 
-  tracks.sort((a, b) => {
-    if (state.sortMode === "title") return a.title.localeCompare(b.title);
-    if (state.sortMode === "key") return String(a.camelot || "ZZ").localeCompare(String(b.camelot || "ZZ"), undefined, { numeric: true });
-    if (state.sortMode === "rating") return (b.rating || 0) - (a.rating || 0) || (b.energy || 0) - (a.energy || 0);
-    return (a.bpm || 999) - (b.bpm || 999) || a.title.localeCompare(b.title);
-  });
+  if (selectedList.startsWith("crate:")) {
+    const crateOrder = new Map((state.crates[selectedList.slice(6)] || []).map((id, index) => [id, index]));
+    tracks.sort((a, b) => (crateOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (crateOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+  } else {
+    tracks.sort((a, b) => {
+      if (state.sortMode === "title") return a.title.localeCompare(b.title);
+      if (state.sortMode === "key") return String(a.camelot || "ZZ").localeCompare(String(b.camelot || "ZZ"), undefined, { numeric: true });
+      if (state.sortMode === "rating") return (b.rating || 0) - (a.rating || 0) || (b.energy || 0) - (a.energy || 0);
+      return (a.bpm || 999) - (b.bpm || 999) || a.title.localeCompare(b.title);
+    });
+  }
 
   const body = $("#trackRows");
   if (!body) return;
