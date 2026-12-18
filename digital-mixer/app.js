@@ -4987,7 +4987,7 @@ function setAiDjEnabled(enabled) {
     return;
   }
   openCreateWorkspace(true);
-  toast("AI DJ armed", "Select a manually ordered crate, or create a cue-moment set. AI DJ will take over when its transition plan is ready.");
+  toast("AI DJ armed", "To use your own order: select a track, press ＋ beside LIBRARY to create a crate, then drag tracks into that crate in play order. Select the crate and switch AI DJ on.");
 }
 
 function takeManualControl() {
