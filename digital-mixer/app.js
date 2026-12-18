@@ -4977,10 +4977,6 @@ function setAiDjEnabled(enabled) {
     return;
   }
   if (state.setAuto.active) return;
-  if (state.setPlan?.moments?.length) {
-    void startAutoPlay();
-    return;
-  }
   if (state.selectedList.startsWith("crate:")) {
     const crateName = state.selectedList.slice(6);
     const orderedIds = [...(state.crates[crateName] || [])];
@@ -4989,6 +4985,10 @@ function setAiDjEnabled(enabled) {
       return;
     }
     void rebuildEditedSet(orderedIds, `AI DJ takeover · ${crateName}`);
+    return;
+  }
+  if (state.setPlan?.moments?.length) {
+    void startAutoPlay();
     return;
   }
   openCreateWorkspace(true);
