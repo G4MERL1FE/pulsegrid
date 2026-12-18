@@ -53,8 +53,9 @@ const state = {
   masterGain: null,
   masterLimiter: null,
   recordDestination: null,
-  mediaRecorder: null,
-  recordChunks: [],
+  recordingNode: null,
+  recordingController: null,
+  recordingExportPromise: null,
   recordingFormat: localStorage.getItem("phaseshift-recording-format") || "wav",
   samplerGain: null,
   samplerVolume: 0.8,
@@ -1757,60 +1758,89 @@ async function toggleRecording() {
     state.recordingFormat = ["wav", "flac", "mp3"].includes(formatSelect.value) ? formatSelect.value : "wav";
     localStorage.setItem("phaseshift-recording-format", state.recordingFormat);
   }
-  if (state.mediaRecorder?.state === "recording") {
-    state.mediaRecorder.stop();
+  if (state.recordingNode) {
+    state.recordingNode.port.postMessage({ type: "stop" });
     button?.classList.remove("active");
+    button?.classList.add("processing");
+    toast("Recording stopped", "Finalising the selected audio format from the uncompressed master signal.");
     return;
   }
   const ready = await ensureAudio();
-  if (!ready || !window.MediaRecorder) {
-    toast("Recording unavailable", "This browser does not expose MediaRecorder for the master bus.", "error");
+  const context = state.audioContext;
+  if (!ready || !context?.audioWorklet) {
+    toast("Recording unavailable", "This browser does not support the PHASESHIFT lossless recording engine.", "error");
     return;
   }
-  state.recordChunks = [];
-  state.mediaRecorder = new MediaRecorder(state.recordDestination.stream, { mimeType: preferredRecordingType() });
-  state.mediaRecorder.addEventListener("dataavailable", (event) => {
-    if (event.data.size) state.recordChunks.push(event.data);
-  });
-  state.mediaRecorder.addEventListener("stop", () => {
-    const blob = new Blob(state.recordChunks, { type: state.mediaRecorder.mimeType || "audio/webm" });
-    void exportMasterRecording(blob, state.recordingFormat);
-  });
-  state.mediaRecorder.start(500);
-  button?.classList.add("active");
-  toast("Recording started", "Capturing the post-limiter master output.");
-}
-
-async function exportMasterRecording(sourceBlob, format) {
-  const button = $("#recordButton");
-  button?.classList.remove("active");
-  button?.classList.add("processing");
   try {
-    const response = await fetch(`/api/recording/export?format=${encodeURIComponent(format)}`, {
-      method: "POST",
-      headers: { "content-type": sourceBlob.type || "audio/webm" },
-      body: sourceBlob,
+    await context.audioWorklet.addModule(new URL("./recording-processor.js", import.meta.url));
+    const stream = new ReadableStream({
+      start(controller) { state.recordingController = controller; },
+      cancel() { state.recordingController = null; },
     });
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({}));
-      throw new Error(payload.error || `Recording export failed (${response.status})`);
-    }
-    const output = await response.blob();
-    const disposition = response.headers.get("content-disposition") || "";
-    const filename = disposition.match(/filename="([^"]+)"/i)?.[1] || `phaseshift-session.${format}`;
-    const url = URL.createObjectURL(output);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-    toast("Recording exported", `Master output saved as ${format.toUpperCase()}.`);
+    state.recordingExportPromise = fetch(`/api/recording/export?format=${encodeURIComponent(state.recordingFormat)}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-phaseshift-pcm",
+        "x-phaseshift-sample-rate": String(context.sampleRate),
+      },
+      body: stream,
+      duplex: "half",
+    }).then(async (response) => {
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || `Recording export failed (${response.status})`);
+      }
+      const output = await response.blob();
+      const disposition = response.headers.get("content-disposition") || "";
+      const filename = disposition.match(/filename="([^"]+)"/i)?.[1] || `PHASESHIFT-session.${state.recordingFormat}`;
+      const url = URL.createObjectURL(output);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      toast("Recording exported", `Uncompressed master audio saved as ${state.recordingFormat.toUpperCase()}.`);
+    }).catch((error) => {
+      console.error(error);
+      toast("Recording export failed", error.message || String(error), "error");
+    }).finally(() => {
+      state.recordingController = null;
+      state.recordingExportPromise = null;
+      state.recordingNode?.disconnect();
+      state.recordingNode = null;
+      button?.classList.remove("processing", "active");
+    });
+    const node = new AudioWorkletNode(context, "phaseshift-recording-processor", {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [2],
+      channelCount: 2,
+      channelCountMode: "explicit",
+    });
+    const silent = context.createGain();
+    silent.gain.value = 0;
+    node.port.onmessage = (event) => {
+      const message = event.data || {};
+      if (message.type === "pcm" && state.recordingController) {
+        state.recordingController.enqueue(new Uint8Array(message.buffer));
+      } else if (message.type === "stopped") {
+        try { state.recordingController?.close(); } catch {}
+        silent.disconnect();
+        node.disconnect();
+      }
+    };
+    node.connect(silent);
+    silent.connect(context.destination);
+    state.masterGain.connect(node);
+    state.recordingNode = node;
+    button?.classList.add("active");
+    toast("Recording started", `Capturing uncompressed stereo master audio · ${state.recordingFormat.toUpperCase()}.`);
   } catch (error) {
+    state.recordingController = null;
+    state.recordingNode?.disconnect();
+    state.recordingNode = null;
     console.error(error);
-    toast("Recording export failed", error.message || String(error), "error");
-  } finally {
-    state.recordChunks = [];
-    button?.classList.remove("processing");
+    toast("Recording could not start", error.message || String(error), "error");
   }
 }
 
