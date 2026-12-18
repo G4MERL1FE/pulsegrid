@@ -4130,3 +4130,10 @@ body.layout-resizing * {
 .track-table { min-width: 1020px; }
 .genre-chip { display:inline-block; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:4px 6px; border:1px solid rgba(72,168,255,.24); border-radius:3px; color:#a9cce6; background:rgba(72,168,255,.07); font-size:9px; cursor:pointer; }
 .genre-chip:hover { border-color:rgba(72,168,255,.6); color:#d5ecff; }
+
+
+/* Recording format selector sits directly beside REC. */
+.record-control { display:inline-flex; align-items:center; gap:4px; }
+.record-control select { height:30px; min-width:62px; padding:0 5px; border:1px solid rgba(255,107,53,.28); border-radius:3px; background:#141216; color:#d5c9c4; font:700 8px var(--font-display); letter-spacing:.04em; }
+.record-button.processing { opacity:.65; pointer-events:none; }
+.record-button.processing::after { content:"…"; margin-left:3px; }

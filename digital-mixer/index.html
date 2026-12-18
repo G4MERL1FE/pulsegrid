@@ -50,9 +50,16 @@
             <span>MASTER</span>
             <input id="masterVolume" type="range" min="0" max="1.25" value="0.88" step="0.01" />
           </label>
-          <button class="top-button record-button" id="recordButton" title="Record the master output">
-            <span></span> REC
-          </button>
+          <div class="record-control">
+            <select id="recordFormat" aria-label="Recording format" title="Recording export format">
+              <option value="wav">WAV</option>
+              <option value="flac">FLAC</option>
+              <option value="mp3">MP3 320</option>
+            </select>
+            <button class="top-button record-button" id="recordButton" title="Record the master output">
+              <span></span> REC
+            </button>
+          </div>
           <button class="top-button ai-dj-toggle" id="aiDjToggle" type="button" aria-pressed="false" title="Let PHASESHIFT AI take over the current cue-moment set">
             <i></i> AI DJ <b>OFF</b>
           </button>

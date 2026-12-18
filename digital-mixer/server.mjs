@@ -540,6 +540,53 @@ async function collectBody(req, limit = 12 * 1024 * 1024) {
   return Buffer.concat(chunks);
 }
 
+async function exportRecording(req, res, url) {
+  const format = String(url.searchParams.get("format") || "wav").toLowerCase();
+  const formats = {
+    wav: { extension: "wav", codec: "pcm_s24le", mime: "audio/wav" },
+    flac: { extension: "flac", codec: "flac", mime: "audio/flac" },
+    mp3: { extension: "mp3", codec: "libmp3lame", mime: "audio/mpeg" },
+  };
+  const selected = formats[format];
+  if (!selected) throw httpError(400, "Unsupported recording format. Choose WAV, FLAC or MP3.");
+  const id = randomUUID();
+  const inputPath = join(RUNTIME_ROOT, `recording-${id}.webm`);
+  const outputPath = join(RUNTIME_ROOT, `recording-${id}.${selected.extension}`);
+  try {
+    await receiveAudio(req, inputPath);
+    await new Promise((resolvePromise, reject) => {
+      const child = spawn("ffmpeg", [
+        "-hide_banner", "-loglevel", "error", "-y", "-i", inputPath,
+        "-map", "0:a:0", "-vn", "-c:a", selected.codec,
+        ...(format === "mp3" ? ["-b:a", "320k"] : []),
+        ...(format === "flac" ? ["-compression_level", "8"] : []),
+        "-f", selected.extension, outputPath,
+      ], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+      let stderr = "";
+      child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString()).slice(-5000); });
+      child.once("error", (error) => reject(new Error(`FFmpeg could not start: ${error.message}. Confirm FFmpeg is installed and available to PHASESHIFT.`)));
+      child.once("close", (code) => code === 0 ? resolvePromise() : reject(new Error(`FFmpeg could not encode ${format.toUpperCase()}: ${stderr || `exit ${code}`}`)));
+    });
+    const info = await stat(outputPath);
+    if (!info.size) throw new Error("FFmpeg produced an empty recording.");
+    const filename = `PHASESHIFT-${new Date().toISOString().replace(/[:.]/g, "-")}.${selected.extension}`;
+    res.writeHead(200, {
+      "content-type": selected.mime,
+      "content-length": info.size,
+      "content-disposition": `attachment; filename="${filename}"`,
+      "cache-control": "no-store",
+    });
+    await new Promise((resolvePromise, reject) => {
+      const stream = createReadStream(outputPath);
+      stream.on("error", reject);
+      res.on("finish", resolvePromise);
+      stream.pipe(res);
+    });
+  } finally {
+    await Promise.all([unlink(inputPath).catch(() => {}), unlink(outputPath).catch(() => {})]);
+  }
+}
+
 async function receiveAudio(req, outputPath) {
   await mkdir(resolve(outputPath, ".."), { recursive: true });
   const stream = createWriteStream(outputPath, { flags: "wx" });
@@ -924,6 +971,10 @@ const server = http.createServer(async (req, res) => {
     const libraryTrackMatch = /^\/api\/library\/([0-9a-f-]+)$/i.exec(url.pathname);
     if (req.method === "DELETE" && libraryTrackMatch) {
       await removeLibraryTrack(res, libraryTrackMatch[1]);
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/recording/export") {
+      await exportRecording(req, res, url);
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/analyze") {

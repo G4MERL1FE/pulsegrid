@@ -55,6 +55,7 @@ const state = {
   recordDestination: null,
   mediaRecorder: null,
   recordChunks: [],
+  recordingFormat: localStorage.getItem("phaseshift-recording-format") || "wav",
   samplerGain: null,
   samplerVolume: 0.8,
   samplerQuantize: 0.25,
@@ -1643,6 +1644,14 @@ function bindGlobalControls() {
     if (next) $("#sessionName").textContent = next.toUpperCase();
   });
   $("#recordButton")?.addEventListener("click", toggleRecording);
+  const recordFormat = $("#recordFormat");
+  if (recordFormat) {
+    recordFormat.value = ["wav", "flac", "mp3"].includes(state.recordingFormat) ? state.recordingFormat : "wav";
+    recordFormat.addEventListener("change", () => {
+      state.recordingFormat = recordFormat.value;
+      localStorage.setItem("phaseshift-recording-format", state.recordingFormat);
+    });
+  }
   $("#aiDjToggle")?.addEventListener("click", () => setAiDjEnabled(!state.aiDjEnabled));
 
   let dragDepth = 0;
@@ -1743,6 +1752,11 @@ function bindGlobalControls() {
 
 async function toggleRecording() {
   const button = $("#recordButton");
+  const formatSelect = $("#recordFormat");
+  if (formatSelect) {
+    state.recordingFormat = ["wav", "flac", "mp3"].includes(formatSelect.value) ? formatSelect.value : "wav";
+    localStorage.setItem("phaseshift-recording-format", state.recordingFormat);
+  }
   if (state.mediaRecorder?.state === "recording") {
     state.mediaRecorder.stop();
     button?.classList.remove("active");
@@ -1759,18 +1773,45 @@ async function toggleRecording() {
     if (event.data.size) state.recordChunks.push(event.data);
   });
   state.mediaRecorder.addEventListener("stop", () => {
-    const blob = new Blob(state.recordChunks, { type: state.mediaRecorder.mimeType });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `pulsegrid-session-${new Date().toISOString().replace(/[:.]/g, "-")}.webm`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast("Recording captured", "Master output was saved as a WebM audio file.");
+    const blob = new Blob(state.recordChunks, { type: state.mediaRecorder.mimeType || "audio/webm" });
+    void exportMasterRecording(blob, state.recordingFormat);
   });
   state.mediaRecorder.start(500);
   button?.classList.add("active");
   toast("Recording started", "Capturing the post-limiter master output.");
+}
+
+async function exportMasterRecording(sourceBlob, format) {
+  const button = $("#recordButton");
+  button?.classList.remove("active");
+  button?.classList.add("processing");
+  try {
+    const response = await fetch(`/api/recording/export?format=${encodeURIComponent(format)}`, {
+      method: "POST",
+      headers: { "content-type": sourceBlob.type || "audio/webm" },
+      body: sourceBlob,
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error || `Recording export failed (${response.status})`);
+    }
+    const output = await response.blob();
+    const disposition = response.headers.get("content-disposition") || "";
+    const filename = disposition.match(/filename="([^"]+)"/i)?.[1] || `phaseshift-session.${format}`;
+    const url = URL.createObjectURL(output);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    toast("Recording exported", `Master output saved as ${format.toUpperCase()}.`);
+  } catch (error) {
+    console.error(error);
+    toast("Recording export failed", error.message || String(error), "error");
+  } finally {
+    state.recordChunks = [];
+    button?.classList.remove("processing");
+  }
 }
 
 function preferredRecordingType() {
