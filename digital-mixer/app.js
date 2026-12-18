@@ -1035,7 +1035,7 @@ function initializeLayoutResizers() {
 
   const savedLibraryHeight = readNumber("phaseshift-layout-library-height", NaN);
   if (Number.isFinite(savedLibraryHeight)) {
-    app.style.setProperty("--library-height", `${clampValue(savedLibraryHeight, 200, 720)}px`);
+    app.style.setProperty("--library-height", `${clampValue(savedLibraryHeight, 340, 720)}px`);
   }
 
   const savedWaveShare = readNumber("phaseshift-layout-wave-share", 0.4);
@@ -1073,7 +1073,7 @@ function initializeLayoutResizers() {
   bindPointerResize(libraryHandle, (event) => {
     const nextHeight = clampValue(
       libraryHandle._resizeStartHeight - (event.clientY - libraryHandle._resizeStartY),
-      200,
+      340,
       Math.min(720, window.innerHeight - 320),
     );
     app.style.setProperty("--library-height", `${nextHeight}px`);
@@ -1093,9 +1093,9 @@ function initializeLayoutResizers() {
     event.preventDefault();
     const current = $(".library-area")?.getBoundingClientRect().height || 280;
     const step = event.shiftKey ? 40 : 12;
-    const next = event.key === "Home" ? 200
-      : event.key === "End" ? 600
-        : clampValue(current + (event.key === "ArrowUp" ? step : -step), 200, 720);
+    const next = event.key === "Home" ? 340
+      : event.key === "End" ? 720
+        : clampValue(current + (event.key === "ArrowUp" ? step : -step), 340, 720);
     app.style.setProperty("--library-height", `${next}px`);
     libraryHandle.setAttribute("aria-valuenow", String(Math.round(next)));
     saveNumber("phaseshift-layout-library-height", Math.round(next));
