@@ -65,6 +65,7 @@ const state = {
   analyzerReady: false,
   analyzerHealth: null,
   setRequest: "",
+  aiDjEnabled: false,
   setPlan: null,
   setAudit: null,
   setAuto: {
@@ -1642,6 +1643,7 @@ function bindGlobalControls() {
     if (next) $("#sessionName").textContent = next.toUpperCase();
   });
   $("#recordButton")?.addEventListener("click", toggleRecording);
+  $("#aiDjToggle")?.addEventListener("click", () => setAiDjEnabled(!state.aiDjEnabled));
 
   let dragDepth = 0;
   window.addEventListener("dragenter", (event) => {
@@ -3151,6 +3153,7 @@ async function createSetPlan() {
     openCreateWorkspace(false);
     const reviewCount = Number(payload.audit?.summary?.review || 0) + Number(payload.audit?.summary?.fail || 0);
     toast("Cue-moment set created", `${state.setPlan.moments.length} moments · ${formatClock(state.setPlan.estimatedDurationSec)}${reviewCount ? ` · ${reviewCount} transitions need audition` : " · audit passed"}`);
+    if (state.aiDjEnabled) void startAutoPlay();
   } catch (error) {
     if (requestId !== state.setEdit.requestId) return;
     console.error(error);
@@ -4800,6 +4803,13 @@ function finishAutoTransition() {
 }
 
 function finishAutoPlay() {
+  state.aiDjEnabled = false;
+  const aiButton = $("#aiDjToggle");
+  if (aiButton) {
+    aiButton.classList.remove("enabled");
+    aiButton.setAttribute("aria-pressed", "false");
+    aiButton.innerHTML = "<i></i> AI DJ <b>OFF</b>";
+  }
   const current = state.decks[state.setAuto.currentDeck];
   current?.audio.pause();
   state.setAuto.active = false;
@@ -4813,7 +4823,36 @@ function finishAutoPlay() {
   toast("Set complete", `${formatClock(state.setPlan?.estimatedDurationSec || 0)} · ${state.setPlan?.moments?.length || 0} cue moments`);
 }
 
+function setAiDjEnabled(enabled) {
+  state.aiDjEnabled = Boolean(enabled);
+  const button = $("#aiDjToggle");
+  if (button) {
+    button.classList.toggle("enabled", state.aiDjEnabled);
+    button.setAttribute("aria-pressed", String(state.aiDjEnabled));
+    button.innerHTML = `<i></i> AI DJ <b>${state.aiDjEnabled ? "ON" : "OFF"}</b>`;
+  }
+  if (!state.aiDjEnabled) {
+    if (state.setAuto.active) takeManualControl();
+    else toast("AI DJ off", "Manual control is active. Playback is not interrupted.");
+    return;
+  }
+  if (state.setAuto.active) return;
+  if (state.setPlan?.moments?.length) {
+    void startAutoPlay();
+  } else {
+    openCreateWorkspace(true);
+    toast("AI DJ armed", "Create a cue-moment set from your analysed library; AI DJ will take over when the plan is ready.");
+  }
+}
+
 function takeManualControl() {
+  state.aiDjEnabled = false;
+  const aiButton = $("#aiDjToggle");
+  if (aiButton) {
+    aiButton.classList.remove("enabled");
+    aiButton.setAttribute("aria-pressed", "false");
+    aiButton.innerHTML = "<i></i> AI DJ <b>OFF</b>";
+  }
   if (!state.setAuto.active) return;
   state.setAuto.active = false;
   state.setAuto.manual = true;

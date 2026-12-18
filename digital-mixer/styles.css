@@ -4112,3 +4112,12 @@ body.layout-resizing * {
 .create-warning span { font-size: 9px; }
 .create-warning p { color: #a0adb3; font-size: 9px; }
 .create-progress span { color: #a0adb3; font-size: 7px; }
+
+
+/* Persistent AI DJ handover control. */
+.ai-dj-toggle { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-width:82px; border-color:rgba(184,242,58,.34); color:#c4d2b0; }
+.ai-dj-toggle > i { width:7px; height:7px; border-radius:50%; background:#64705b; box-shadow:0 0 0 2px rgba(100,112,91,.15); }
+.ai-dj-toggle b { color:#aab5a0; font-weight:800; }
+.ai-dj-toggle.enabled { border-color:rgba(184,242,58,.8); background:rgba(184,242,58,.12); color:#e4f6c2; }
+.ai-dj-toggle.enabled > i { background:var(--acid); box-shadow:0 0 10px rgba(184,242,58,.65); }
+.ai-dj-toggle.enabled b { color:var(--acid); }
