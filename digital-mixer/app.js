@@ -1869,6 +1869,17 @@ function bindLibraryControls() {
     const track = state.tracks.find((item) => item.id === row.dataset.trackId);
     if (!track) return;
 
+    const genre = event.target.closest(".genre-chip");
+    if (genre) {
+      const next = window.prompt("Genres (comma-separated)", (track.genres || []).join(", "))?.trim();
+      if (next != null) {
+        track.genres = [...new Set(next.split(",").map((value) => value.trim()).filter(Boolean))];
+        savePersistentState();
+        renderLibrary();
+      }
+      return;
+    }
+
     if (tag) {
       const next = window.prompt("Track tag", track.tag || "")?.trim().toUpperCase();
       if (next) {
@@ -1915,7 +1926,7 @@ function renderLibrary() {
   }
 
   if (search) {
-    tracks = tracks.filter((track) => [track.title, track.artist, track.tag, track.key, track.camelot].some((value) => String(value || "").toLowerCase().includes(search)));
+    tracks = tracks.filter((track) => [track.title, track.artist, track.tag, ...(track.genres || []), track.key, track.camelot].some((value) => String(value || "").toLowerCase().includes(search)));
   }
 
   tracks.sort((a, b) => {
@@ -1960,7 +1971,8 @@ function trackRowHtml(track, index) {
           <div class="track-names"><strong>${escapeHtml(track.title)}</strong><span>${escapeHtml(track.artist)}</span></div>
         </div>
       </td>
-      <td><span class="tag-chip" style="--tag-color:${escapeHtml(tagColor)}" title="Double-click to edit">${escapeHtml(track.tag || "UNTAGGED")}</span></td>
+      <td><span class="tag-chip" style="--tag-color:${escapeHtml(tagColor)}" title="Double-click to edit character tag">${escapeHtml(track.tag || "UNTAGGED")}</span></td>
+      <td><span class="genre-chip" title="Double-click to edit genre">${escapeHtml((track.genres || []).join(" · ") || "ADD GENRE")}</span></td>
       <td class="bpm-cell">${analysis}</td>
       <td class="key-cell">${key}</td>
       <td>${formatClock(track.duration || 0)}</td>
@@ -2027,6 +2039,7 @@ function createTrackFromLibraryRecord(record, file = null) {
     gridOffset: Number(analysis?.downbeats?.[0] ?? analysis?.beats?.[0]) || 0,
     duration: Number(analysis?.duration) || 0,
     tag: "UNANALYZED",
+    genres: [],
     rating: 0,
     energy: Number(analysis?.energy_overall) || 0,
     color: HOT_CUE_COLORS[state.tracks.length % HOT_CUE_COLORS.length],
@@ -3007,6 +3020,13 @@ async function rebuildEditedSet(trackIds, actionLabel) {
 
 function parseSetRequest(text = state.setRequest) {
   const request = String(text || "").trim();
+  const genreOptions = ["Progressive House", "Melodic Techno", "Hard Techno", "Tech House", "Deep House", "Drum & Bass", "Techno", "Trance"];
+  const requestedGenres = genreOptions.filter((genre) => request.toLowerCase().includes(genre.toLowerCase()));
+  const exclusiveBpmMatch = request.match(/\b(?:over|above|faster\s+than|>)\s*(\d{2,3})\s*(?:bpm)?\b/i);
+  const inclusiveBpmMatch = request.match(/\b(?:at\s+least|minimum|min\.?|from)\s*(\d{2,3})\s*bpm\b|\b(\d{2,3})\s*\+\s*bpm\b/i);
+  const bpmMatch = exclusiveBpmMatch || inclusiveBpmMatch;
+  const minBpm = bpmMatch ? Number(bpmMatch[1] || bpmMatch[2]) : null;
+  const minBpmExclusive = Boolean(exclusiveBpmMatch);
   const durationMatch = request.match(/(\d{1,3})\s*(?:±\s*(\d{1,2})\s*)?(?:分钟|min(?:ute)?s?|m\b)/i);
   const targetMinutes = clamp(Number(durationMatch?.[1]) || 30, 5, 180);
   const toleranceMinutes = clamp(Number(durationMatch?.[2]) || 5, 1, 15);
@@ -3018,12 +3038,15 @@ function parseSetRequest(text = state.setRequest) {
     request,
     targetMinutes,
     toleranceMinutes,
+    requestedGenres,
+    minBpm,
+    minBpmExclusive,
     profile: festival ? "festival-cue-moments" : "melodic-heavy",
     festival,
     emotionalFinale,
     heavy,
     harmonicSafe,
-    summary: `${targetMinutes}±${toleranceMinutes}m / ${festival ? "festival cue moments" : "melodic-heavy"} / complete drops / ${harmonicSafe ? "harmonic safe" : "key flexible"}${emotionalFinale ? " / emotional finale" : ""}`,
+    summary: `${targetMinutes}±${toleranceMinutes}m / ${requestedGenres.join(", ") || (festival ? "festival cue moments" : "melodic-heavy")} / ${minBpm ? `${minBpmExclusive ? ">" : "≥"}${minBpm} BPM` : "any BPM"} / complete drops / ${harmonicSafe ? "harmonic safe" : "key flexible"}${emotionalFinale ? " / emotional finale" : ""}`,
   };
 }
 
@@ -3091,12 +3114,18 @@ async function createSetPlan() {
     toast("Set is live", "Take manual control before creating a new set plan.", "error");
     return;
   }
-  const readyTracks = state.tracks.filter((track) => track.cueReady && track.bassAnalysis);
+  const parsed = parseSetRequest();
+  const readyTracks = state.tracks.filter((track) => {
+    if (!track.cueReady || !track.bassAnalysis) return false;
+    if (parsed.minBpm && (parsed.minBpmExclusive ? Number(track.bpm) <= parsed.minBpm : Number(track.bpm) < parsed.minBpm)) return false;
+    if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => String(tag).toLowerCase() === genre.toLowerCase()))) return false;
+    return true;
+  });
   if (!readyTracks.length) {
-    toast("No structure-ready tracks", "Analyze songs first, then review low-confidence structure maps.", "error");
+    const reasons = [parsed.requestedGenres.length ? `genre: ${parsed.requestedGenres.join(", ")}` : "", parsed.minBpm ? `BPM ${parsed.minBpmExclusive ? ">" : "≥"} ${parsed.minBpm}` : ""].filter(Boolean).join(" and ");
+    toast(reasons ? "No tracks match your request" : "No structure-ready tracks", reasons ? `No analysed tracks match ${reasons}. Add genre tags or analyse suitable tracks; the planner will not substitute slower or different-genre tracks.` : "Analyze songs first, then review low-confidence structure maps.", "error");
     return;
   }
-  const parsed = parseSetRequest();
   if (!parsed.request) {
     toast("Describe the set", "Add a duration, style and energy arc before creating the plan.", "error");
     $("#setRequest")?.focus();
@@ -5150,6 +5179,7 @@ function buildPersistentStateSnapshot() {
     keyMode: track.keyMode,
     rating: track.rating,
     tag: track.tag,
+    genres: Array.isArray(track.genres) ? track.genres : [],
     hotCues: track.hotCues,
     hotCueOverrides: track.hotCueOverrides,
     memoryCues: track.memoryCues,
