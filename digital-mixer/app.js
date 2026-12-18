@@ -1993,7 +1993,7 @@ function bindLibraryControls() {
     if (from < 0 || to < 0) return;
     event.preventDefault();
     crate.splice(from, 1);
-    crate.splice(to, 0, draggedId);
+    crate.splice(from < to ? to - 1 : to, 0, draggedId);
     savePersistentState();
     renderLibrary();
     toast("Crate order updated", "AI DJ will follow this track order when it takes over.");
