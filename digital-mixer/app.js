@@ -1976,7 +1976,27 @@ function bindLibraryControls() {
     const row = event.target.closest("tr[data-track-id]");
     if (!row) return;
     event.dataTransfer.setData("application/x-pulsegrid-track", row.dataset.trackId);
-    event.dataTransfer.effectAllowed = "copy";
+    event.dataTransfer.effectAllowed = state.selectedList.startsWith("crate:") ? "move" : "copy";
+  });
+  $("#trackRows")?.addEventListener("dragover", (event) => {
+    if (state.selectedList.startsWith("crate:") && [...event.dataTransfer.types].includes("application/x-pulsegrid-track")) event.preventDefault();
+  });
+  $("#trackRows")?.addEventListener("drop", (event) => {
+    if (!state.selectedList.startsWith("crate:")) return;
+    const targetRow = event.target.closest("tr[data-track-id]");
+    const draggedId = event.dataTransfer.getData("application/x-pulsegrid-track");
+    if (!targetRow || !draggedId || draggedId === targetRow.dataset.trackId) return;
+    const crate = state.crates[state.selectedList.slice(6)];
+    if (!Array.isArray(crate)) return;
+    const from = crate.indexOf(draggedId);
+    const to = crate.indexOf(targetRow.dataset.trackId);
+    if (from < 0 || to < 0) return;
+    event.preventDefault();
+    crate.splice(from, 1);
+    crate.splice(to, 0, draggedId);
+    savePersistentState();
+    renderLibrary();
+    toast("Crate order updated", "AI DJ will follow this track order when it takes over.");
   });
 }
 
