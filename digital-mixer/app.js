@@ -2965,6 +2965,19 @@ async function rebuildEditedSet(trackIds, actionLabel) {
     return false;
   }
   const parsed = state.setPlan?.parsed || parseSetRequest();
+  const constraintViolations = tracks.filter((track) => {
+    if (parsed.minBpm && (parsed.minBpmExclusive ? Number(track.bpm) <= parsed.minBpm : Number(track.bpm) < parsed.minBpm)) return true;
+    if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => {
+      const value = String(tag).toLowerCase();
+      const wanted = genre.toLowerCase();
+      return value === wanted || (wanted === "techno" && value.includes("techno"));
+    }))) return true;
+    return false;
+  });
+  if (constraintViolations.length) {
+    toast("Tracklist does not meet the brief", `${constraintViolations.length} selected tracks violate the requested genre or BPM limit. Correct the crate or change the brief before enabling AI DJ.`, "error");
+    return false;
+  }
   const basePlan = state.setPlan;
   const oldIds = planTrackIds(basePlan);
   const requestId = ++state.setEdit.requestId;
@@ -2995,6 +3008,9 @@ async function rebuildEditedSet(trackIds, actionLabel) {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.ok) throw new Error(payload.error || `Set planner returned ${response.status}`);
+    if (parsed.minBpm && (payload.plan?.tracks || []).some((item) => parsed.minBpmExclusive ? Number(item.effective_bpm) <= parsed.minBpm : Number(item.effective_bpm) < parsed.minBpm)) {
+      throw new Error(`The ordered planner returned a track below your ${parsed.minBpmExclusive ? ">" : "≥"}${parsed.minBpm} BPM requirement. No set was created.`);
+    }
     if (requestId !== state.setEdit.requestId || Number(payload.clientRevision) !== requestId || state.setPlan !== basePlan) return false;
     cancelPlanTransitionAudits(basePlan);
     invalidateSmartCueOverridesForAdjacency(oldIds, rawPlanTrackIds(payload.plan));
@@ -3172,6 +3188,9 @@ async function createSetPlan() {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.ok) throw new Error(payload.error || `Set planner returned ${response.status}`);
+    if (parsed.minBpm && (payload.plan?.tracks || []).some((item) => parsed.minBpmExclusive ? Number(item.effective_bpm) <= parsed.minBpm : Number(item.effective_bpm) < parsed.minBpm)) {
+      throw new Error(`The planner returned a track below your ${parsed.minBpmExclusive ? ">" : "≥"}${parsed.minBpm} BPM requirement. No set was created.`);
+    }
     if (requestId !== state.setEdit.requestId || Number(payload.clientRevision) !== requestId || state.setPlan !== basePlan) return;
     if (state.setAuto.active) {
       toast("New plan held", "The current set went live while planning. Take manual control and create again to replace it.", "error");
