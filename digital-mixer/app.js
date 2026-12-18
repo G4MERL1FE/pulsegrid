@@ -3101,7 +3101,8 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
   }
   const parsed = options.useCurrentBrief ? parseSetRequest() : state.setPlan?.parsed || parseSetRequest();
   const constraintViolations = tracks.filter((track) => {
-    if (parsed.minBpm && (parsed.minBpmExclusive ? Number(track.bpm) <= parsed.minBpm : Number(track.bpm) < parsed.minBpm)) return true;
+    const bpm = Number(track.bpm);
+    if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || bpm > parsed.maxBpm))) return true;
     if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => {
       const value = String(tag).toLowerCase();
       const wanted = genre.toLowerCase();
@@ -3134,6 +3135,9 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
         targetMinutes: parsed.targetMinutes,
         toleranceMinutes: parsed.toleranceMinutes,
         profile: parsed.profile,
+        minBpm: parsed.minBpm,
+        maxBpm: parsed.maxBpm,
+        minBpmExclusive: parsed.minBpmExclusive,
         tracks: tracks.map((track) => ({
           id: track.id,
           title: track.title,
@@ -3144,9 +3148,13 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.ok) throw new Error(payload.error || `Set planner returned ${response.status}`);
-    if (parsed.minBpm && (payload.plan?.tracks || []).some((item) => parsed.minBpmExclusive ? Number(item.effective_bpm) <= parsed.minBpm : Number(item.effective_bpm) < parsed.minBpm)) {
-      throw new Error(`The ordered planner returned a track below your ${parsed.minBpmExclusive ? ">" : "≥"}${parsed.minBpm} BPM requirement. No set was created.`);
-    }
+    const bpmViolations = (payload.plan?.tracks || []).filter((item) => {
+      const bpm = Number(item.bpm);
+      return !Number.isFinite(bpm) || bpm <= 0
+        || (parsed.minBpm !== null && parsed.minBpm !== undefined && (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))
+        || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && bpm > parsed.maxBpm);
+    });
+    if (bpmViolations.length) throw new Error("The planner returned tracks outside your requested BPM limit. No set was created.");
     if (requestId !== state.setEdit.requestId || Number(payload.clientRevision) !== requestId || state.setPlan !== basePlan) return false;
     cancelPlanTransitionAudits(basePlan);
     invalidateSmartCueOverridesForAdjacency(oldIds, rawPlanTrackIds(payload.plan));
@@ -3280,7 +3288,8 @@ async function createSetPlan() {
   const parsed = parseSetRequest();
   const readyTracks = state.tracks.filter((track) => {
     if (!track.cueReady || !track.bassAnalysis) return false;
-    if (parsed.minBpm && (parsed.minBpmExclusive ? Number(track.bpm) <= parsed.minBpm : Number(track.bpm) < parsed.minBpm)) return false;
+    const bpm = Number(track.bpm);
+    if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || bpm > parsed.maxBpm))) return false;
     if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => {
       const value = String(tag).toLowerCase();
       const wanted = genre.toLowerCase();
@@ -3335,9 +3344,13 @@ async function createSetPlan() {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.ok) throw new Error(payload.error || `Set planner returned ${response.status}`);
-    if (parsed.minBpm && (payload.plan?.tracks || []).some((item) => parsed.minBpmExclusive ? Number(item.effective_bpm) <= parsed.minBpm : Number(item.effective_bpm) < parsed.minBpm)) {
-      throw new Error(`The planner returned a track below your ${parsed.minBpmExclusive ? ">" : "≥"}${parsed.minBpm} BPM requirement. No set was created.`);
-    }
+    const bpmViolations = (payload.plan?.tracks || []).filter((item) => {
+      const bpm = Number(item.bpm);
+      return !Number.isFinite(bpm) || bpm <= 0
+        || (parsed.minBpm !== null && parsed.minBpm !== undefined && (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))
+        || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && bpm > parsed.maxBpm);
+    });
+    if (bpmViolations.length) throw new Error("The planner returned tracks outside your requested BPM limit. No set was created.");
     if (requestId !== state.setEdit.requestId || Number(payload.clientRevision) !== requestId || state.setPlan !== basePlan) return;
     if (state.setAuto.active) {
       toast("New plan held", "The current set went live while planning. Take manual control and create again to replace it.", "error");
