@@ -1950,7 +1950,7 @@ function bindLibraryControls() {
 
     const genre = event.target.closest(".genre-chip");
     if (genre) {
-      const next = window.prompt("Genres (comma-separated)", (track.genres || []).join(", "))?.trim();
+      const next = window.prompt("Genres (comma-separated: Techno, Progressive House, Melodic Techno, Hard Techno, Tech House, Deep House, Trance, Drum & Bass)", (track.genres || []).join(", "))?.trim();
       if (next != null) {
         track.genres = [...new Set(next.split(",").map((value) => value.trim()).filter(Boolean))];
         savePersistentState();
