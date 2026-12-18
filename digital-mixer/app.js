@@ -1035,10 +1035,10 @@ function initializeLayoutResizers() {
 
   const savedLibraryHeight = readNumber("phaseshift-layout-library-height", NaN);
   if (Number.isFinite(savedLibraryHeight)) {
-    app.style.setProperty("--library-height", `${clampValue(savedLibraryHeight, 200, 600)}px`);
+    app.style.setProperty("--library-height", `${clampValue(savedLibraryHeight, 200, 720)}px`);
   }
 
-  const savedWaveShare = readNumber("phaseshift-layout-wave-share", 0.55);
+  const savedWaveShare = readNumber("phaseshift-layout-wave-share", 0.4);
   const initialShare = clampValue(savedWaveShare, 0.3, 0.8);
   decks.forEach((deck) => {
     deck.style.setProperty("--wave-fr", `${initialShare * 10}fr`);
@@ -1074,7 +1074,7 @@ function initializeLayoutResizers() {
     const nextHeight = clampValue(
       libraryHandle._resizeStartHeight - (event.clientY - libraryHandle._resizeStartY),
       200,
-      Math.min(600, window.innerHeight - 380),
+      Math.min(720, window.innerHeight - 320),
     );
     app.style.setProperty("--library-height", `${nextHeight}px`);
     libraryHandle.setAttribute("aria-valuenow", String(Math.round(nextHeight)));
@@ -1095,7 +1095,7 @@ function initializeLayoutResizers() {
     const step = event.shiftKey ? 40 : 12;
     const next = event.key === "Home" ? 200
       : event.key === "End" ? 600
-        : clampValue(current + (event.key === "ArrowUp" ? step : -step), 200, 600);
+        : clampValue(current + (event.key === "ArrowUp" ? step : -step), 200, 720);
     app.style.setProperty("--library-height", `${next}px`);
     libraryHandle.setAttribute("aria-valuenow", String(Math.round(next)));
     saveNumber("phaseshift-layout-library-height", Math.round(next));
