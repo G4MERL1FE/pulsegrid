@@ -3084,6 +3084,7 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
   }
   const basePlan = state.setPlan;
   const oldIds = planTrackIds(basePlan);
+  let rebuiltForAiDj = false;
   const requestId = ++state.setEdit.requestId;
   state.setEdit.busy = true;
   state.setEdit.replaceIndex = -1;
@@ -3120,10 +3121,10 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
     invalidateSmartCueOverridesForAdjacency(oldIds, rawPlanTrackIds(payload.plan));
     state.setAudit = payload.audit;
     state.setPlan = buildCueMomentPlan(payload.plan, payload.audit, parsed);
+    rebuiltForAiDj = true;
     resetSetAutoState("IDLE");
     const reviewCount = Number(payload.audit?.summary?.review || 0) + Number(payload.audit?.summary?.fail || 0);
     toast("Tracklist rebuilt", `${actionLabel} · ${state.setPlan.moments.length} tracks · ${reviewCount ? `${reviewCount} transitions need review` : "audit passed"}`);
-    if (state.aiDjEnabled) await startAutoPlay();
     return true;
   } catch (error) {
     if (requestId !== state.setEdit.requestId) return false;
@@ -3135,6 +3136,7 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
       state.setEdit.busy = false;
       renderSetlist();
       renderSetCreationReadiness();
+      if (rebuiltForAiDj && state.aiDjEnabled) void startAutoPlay();
     }
   }
 }
@@ -3265,6 +3267,7 @@ async function createSetPlan() {
   const basePlan = state.setPlan;
   const oldIds = planTrackIds(basePlan);
   const requestId = ++state.setEdit.requestId;
+  let createdForAiDj = false;
   state.setEdit.busy = true;
   state.setEdit.replaceIndex = -1;
   state.setEdit.query = "";
@@ -3307,13 +3310,13 @@ async function createSetPlan() {
     invalidateSmartCueOverridesForAdjacency(oldIds, rawPlanTrackIds(payload.plan));
     state.setAudit = payload.audit;
     state.setPlan = buildCueMomentPlan(payload.plan, payload.audit, parsed);
+    createdForAiDj = true;
     resetSetAutoState("IDLE");
     renderSetlist();
     renderSetCreationReadiness();
     openCreateWorkspace(false);
     const reviewCount = Number(payload.audit?.summary?.review || 0) + Number(payload.audit?.summary?.fail || 0);
     toast("Cue-moment set created", `${state.setPlan.moments.length} moments · ${formatClock(state.setPlan.estimatedDurationSec)}${reviewCount ? ` · ${reviewCount} transitions need audition` : " · audit passed"}`);
-    if (state.aiDjEnabled) void startAutoPlay();
   } catch (error) {
     if (requestId !== state.setEdit.requestId) return;
     console.error(error);
@@ -3325,6 +3328,7 @@ async function createSetPlan() {
     if (requestId === state.setEdit.requestId) state.setEdit.busy = false;
     renderSetlist();
     renderSetCreationReadiness();
+    if (requestId === state.setEdit.requestId && createdForAiDj && state.aiDjEnabled) void startAutoPlay();
   }
 }
 
