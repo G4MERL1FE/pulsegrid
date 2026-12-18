@@ -5066,6 +5066,8 @@ function setAiDjEnabled(enabled) {
     const crateName = state.selectedList.slice(6);
     const orderedIds = [...(state.crates[crateName] || [])];
     if (orderedIds.length < 2) {
+      state.aiDjEnabled = false;
+      if (button) { button.classList.remove("enabled"); button.setAttribute("aria-pressed", "false"); button.innerHTML = "<i></i> AI DJ <b>OFF</b>"; }
       toast("Add tracks to this crate", "A manual AI DJ set needs at least two tracks in the selected crate.", "error");
       return;
     }
@@ -5076,8 +5078,26 @@ function setAiDjEnabled(enabled) {
     void startAutoPlay();
     return;
   }
+  const search = $("#librarySearch")?.value.trim().toLowerCase() || "";
+  const visibleTracks = [...state.tracks].filter((track) => {
+    if (state.selectedList === "recent") return Date.now() - track.dateAdded < 1000 * 60 * 60 * 24 * 5;
+    if (state.selectedList === "analyzing") return !track.analyzed || track.analyzing;
+    if (state.selectedList === "harmonic") {
+      const masterTrack = state.decks[state.masterDeck]?.track;
+      return masterTrack ? isHarmonicMatch(track.camelot, masterTrack.camelot) : Boolean(track.camelot && track.camelot !== "—");
+    }
+    if (state.selectedList === "peak") return (track.rating || 0) >= 4 && (track.energy || 0) >= 8.5;
+    if (state.selectedList === "melodic") return /melodic|vocal|anthem/i.test(track.tag || "");
+    return true;
+  }).filter((track) => !search || [track.title, track.artist, track.tag, ...(track.genres || []), track.key, track.camelot].some((value) => String(value || "").toLowerCase().includes(search)));
+  const eligibleTracks = visibleTracks.filter((track) => track.cueReady && track.bassAnalysis);
+  if (eligibleTracks.length >= 2) {
+    toast("AI DJ building from library", `${eligibleTracks.length} structure-ready tracks in the selected library view. Your set brief and genre/BPM limits will be applied.`);
+    void rebuildEditedSet(eligibleTracks.map((track) => track.id), "AI DJ library takeover", { useCurrentBrief: true });
+    return;
+  }
   openCreateWorkspace(true);
-  toast("AI DJ armed", "To use your own order: select a track, press ＋ beside LIBRARY to create a crate, then drag tracks into that crate in play order. Select the crate and switch AI DJ on.");
+  toast("AI DJ armed", `Select at least two analysed tracks in the library, or create a crate to set a specific play order. ${eligibleTracks.length} tracks in this view are currently structure-ready.`);
 }
 
 function takeManualControl() {
