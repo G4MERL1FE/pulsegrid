@@ -587,6 +587,7 @@ async function exportRecording(req, res, url) {
             child.stdin.once("error", rejectDrain);
           });
         }
+        if (byteCount % 8 !== 0) throw new Error("Recording PCM stream ended on an incomplete stereo frame.");
         child.stdin.end();
       } catch (error) {
         child.kill();
@@ -605,8 +606,8 @@ async function exportRecording(req, res, url) {
     await new Promise((resolvePromise, reject) => {
       const stream = createReadStream(outputPath);
       stream.on("error", reject);
-      res.on("finish", resolvePromise);
-      res.on("close", resolvePromise);
+      stream.on("close", resolvePromise);
+      res.on("close", () => stream.destroy());
       stream.pipe(res);
     });
   } finally {
