@@ -1806,6 +1806,9 @@ async function toggleRecording() {
     }).finally(() => {
       state.recordingController = null;
       state.recordingExportPromise = null;
+      if (state.recordingNode) {
+        try { state.masterGain.disconnect(state.recordingNode); } catch {}
+      }
       state.recordingNode?.disconnect();
       state.recordingNode = null;
       button?.classList.remove("processing", "active");
@@ -1825,6 +1828,7 @@ async function toggleRecording() {
         state.recordingController.enqueue(new Uint8Array(message.buffer));
       } else if (message.type === "stopped") {
         try { state.recordingController?.close(); } catch {}
+        try { state.masterGain.disconnect(node); } catch {}
         silent.disconnect();
         node.disconnect();
       }
@@ -1836,8 +1840,12 @@ async function toggleRecording() {
     button?.classList.add("active");
     toast("Recording started", `Capturing uncompressed stereo master audio · ${state.recordingFormat.toUpperCase()}.`);
   } catch (error) {
+    try { state.recordingController?.error(error); } catch {}
     state.recordingController = null;
-    state.recordingNode?.disconnect();
+    if (state.recordingNode) {
+      try { state.masterGain.disconnect(state.recordingNode); } catch {}
+      state.recordingNode.disconnect();
+    }
     state.recordingNode = null;
     console.error(error);
     toast("Recording could not start", error.message || String(error), "error");
