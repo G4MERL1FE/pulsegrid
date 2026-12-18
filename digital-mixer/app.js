@@ -3298,7 +3298,7 @@ async function createSetPlan() {
     return true;
   });
   if (!readyTracks.length) {
-    const reasons = [parsed.requestedGenres.length ? `genre: ${parsed.requestedGenres.join(", ")}` : "", parsed.minBpm ? `BPM ${parsed.minBpmExclusive ? ">" : "≥"} ${parsed.minBpm}` : ""].filter(Boolean).join(" and ");
+    const reasons = [parsed.requestedGenres.length ? `genre: ${parsed.requestedGenres.join(", ")}` : "", parsed.minBpm !== null && parsed.minBpm !== undefined ? `BPM ${parsed.minBpmExclusive ? ">" : "≥"} ${parsed.minBpm}${parsed.maxBpm ? `–${parsed.maxBpm}` : ""}` : ""].filter(Boolean).join(" and ");
     toast(reasons ? "No tracks match your request" : "No structure-ready tracks", reasons ? `No analysed tracks match ${reasons}. Add genre tags or analyse suitable tracks; the planner will not substitute slower or different-genre tracks.` : "Analyze songs first, then review low-confidence structure maps.", "error");
     return;
   }
