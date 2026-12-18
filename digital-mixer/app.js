@@ -1917,15 +1917,20 @@ function bindLibraryControls() {
     renderLibrary();
   });
 
-  $("#newCrateButton")?.addEventListener("click", () => {
-    const name = window.prompt("New crate name")?.trim();
-    if (!name || state.crates[name]) return;
-    state.crates[name] = state.selectedTrackId ? [state.selectedTrackId] : [];
+  $("#newCrateButton")?.addEventListener("click", async () => {
+    const name = (await phaseshiftPrompt("NEW CRATE NAME"))?.trim();
+    if (!name) return;
+    if (state.crates[name]) {
+      toast("Crate already exists", "Choose a different name.", "error");
+      return;
+    }
+    const selectedTrackId = state.selectedTrackId;
+    state.crates[name] = selectedTrackId ? [selectedTrackId] : [];
     savePersistentState();
     renderCustomCrates();
     state.selectedList = `crate:${name}`;
     renderLibrary();
-    toast("Crate created", state.selectedTrackId ? `${name} · selected track added` : name);
+    toast("Crate created", selectedTrackId ? `${name} · selected track added` : name);
   });
 
   $("#trackRows")?.addEventListener("click", (event) => {
