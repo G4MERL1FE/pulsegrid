@@ -4041,3 +4041,74 @@ body.layout-resizing * {
   }
 }
 
+
+
+/* PHASESHIFT readability pass — keep library track rows and deck geometry intact. */
+.library-area {
+  grid-template-columns: 220px minmax(420px, 1fr) 400px;
+}
+
+/* Library navigation: improve contrast and legibility without changing track rows. */
+.library-title-row strong { color: #9aa7ad; font-size: 8px; }
+.crate-sidebar nav p { color: #87949b; font-size: 8px; }
+.crate-sidebar nav button { height: 29px; }
+.crate-sidebar nav button span { color: inherit; font-size: 11px; font-weight: 620; }
+.crate-sidebar nav button b { color: #9aa6ac; font-size: 7px; }
+.crate-sidebar nav button { color: #a3afb5; }
+
+/* Library toolbar buttons have room to grow; table row styling is deliberately untouched. */
+.browser-actions { gap: 7px; }
+.browser-actions button,
+.mini-upload {
+  height: 38px;
+  min-width: 82px;
+  padding: 0 13px;
+  color: #c1cbd0;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.055em;
+}
+.browser-actions button:hover,
+.mini-upload:hover { color: #f0f4f6; }
+.mini-upload { color: var(--acid); }
+
+/* Cue-moment panel: give it more room and make the information easier to scan. */
+.setlist-header span { font-size: 11px; }
+.setlist-header strong { color: #9aa7ad; font-size: 7px; }
+.auto-play-button { font-size: 7px; }
+.set-readiness span { color: #87949b; font-size: 7px; }
+.set-readiness strong { color: #d0d8dc; font-size: 8px; }
+.set-readiness b { font-size: 7px; }
+.setlist-empty { color: #a0adb3; }
+.setlist-empty span { color: #a0adb3; font-size: 9px; line-height: 1.55; }
+.set-moment { min-height: 68px; padding: 9px 10px; gap: 9px; }
+.set-moment { grid-template-columns: 29px minmax(0, 1fr) auto; }
+.moment-copy strong { color: #edf2f4; font-size: 10px; }
+.moment-copy span,
+.moment-copy small { color: #a1adb3; font-size: 7px; }
+.moment-copy small { color: #c0c9ce; }
+.moment-side { min-width: 48px; }
+.moment-deck span { color: #aab6bc; font-size: 7px; }
+
+/* Beat-grid controls: clearer labels without changing their positions or actions. */
+.beatgrid-strip button { color: #c0cbd0; font-size: 8px; }
+.strip-title i { color: #a0adb3; font-size: 7px; }
+.grid-offset { color: #a0adb3; font-size: 8px; }
+
+/* Set Creation: lift the small labels, helper copy and readiness details. */
+.create-console > header span,
+.section-kicker { font-size: 8px; }
+.create-console h2 { color: #edf2f4; }
+.set-request-input > span { color: #a4b0b6; font-size: 8px; }
+.set-request-input textarea { color: #edf2f4; font-size: 13px; }
+.set-request-input small { color: #a0adb3; font-size: 9px; }
+.constraint-chips button { color: #c0cbd0; font-size: 7px; }
+.understood-row span { font-size: 8px; }
+.understood-row strong { color: #c0cbd0; font-size: 8px; }
+.readiness-meter > div { color: #a0adb3; font-size: 8px; }
+.readiness-meter strong { color: #edf2f4; }
+.engine-facts dt,
+.engine-facts dd { color: #a0adb3; font-size: 7px; }
+.create-warning span { font-size: 9px; }
+.create-warning p { color: #a0adb3; font-size: 9px; }
+.create-progress span { color: #a0adb3; font-size: 7px; }
