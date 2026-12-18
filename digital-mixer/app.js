@@ -2726,7 +2726,7 @@ function bindSetCreationControls() {
 
   $("#autoPlayButton")?.addEventListener("click", () => {
     if (state.setAuto.active) takeManualControl();
-    else startAutoPlay();
+    else setAiDjEnabled(true);
   });
   $("#takeManualButton")?.addEventListener("click", takeManualControl);
   $("#clearSetButton")?.addEventListener("click", () => {
@@ -3118,7 +3118,11 @@ async function createSetPlan() {
   const readyTracks = state.tracks.filter((track) => {
     if (!track.cueReady || !track.bassAnalysis) return false;
     if (parsed.minBpm && (parsed.minBpmExclusive ? Number(track.bpm) <= parsed.minBpm : Number(track.bpm) < parsed.minBpm)) return false;
-    if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => String(tag).toLowerCase() === genre.toLowerCase()))) return false;
+    if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => {
+      const value = String(tag).toLowerCase();
+      const wanted = genre.toLowerCase();
+      return value === wanted || (wanted === "techno" && value.includes("techno"));
+    }))) return false;
     return true;
   });
   if (!readyTracks.length) {
