@@ -3003,6 +3003,7 @@ async function rebuildEditedSet(trackIds, actionLabel) {
     resetSetAutoState("IDLE");
     const reviewCount = Number(payload.audit?.summary?.review || 0) + Number(payload.audit?.summary?.fail || 0);
     toast("Tracklist rebuilt", `${actionLabel} · ${state.setPlan.moments.length} tracks · ${reviewCount ? `${reviewCount} transitions need review` : "audit passed"}`);
+    if (state.aiDjEnabled) await startAutoPlay();
     return true;
   } catch (error) {
     if (requestId !== state.setEdit.requestId) return false;
@@ -4878,10 +4879,20 @@ function setAiDjEnabled(enabled) {
   if (state.setAuto.active) return;
   if (state.setPlan?.moments?.length) {
     void startAutoPlay();
-  } else {
-    openCreateWorkspace(true);
-    toast("AI DJ armed", "Create a cue-moment set from your analysed library; AI DJ will take over when the plan is ready.");
+    return;
   }
+  if (state.selectedList.startsWith("crate:")) {
+    const crateName = state.selectedList.slice(6);
+    const orderedIds = [...(state.crates[crateName] || [])];
+    if (orderedIds.length < 2) {
+      toast("Add tracks to this crate", "A manual AI DJ set needs at least two tracks in the selected crate.", "error");
+      return;
+    }
+    void rebuildEditedSet(orderedIds, `AI DJ takeover · ${crateName}`);
+    return;
+  }
+  openCreateWorkspace(true);
+  toast("AI DJ armed", "Select a manually ordered crate, or create a cue-moment set. AI DJ will take over when its transition plan is ready.");
 }
 
 function takeManualControl() {
