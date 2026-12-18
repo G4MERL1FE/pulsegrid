@@ -4154,3 +4154,110 @@ body.layout-resizing * {
 .phase-lock span { color:#a0adb3; }
 .phase-lock strong { color:#d0d9de; }
 .channel-cue { color:#b2bec4; font-size:7px; }
+
+
+/* Readability pass: setlist heading, cue rows and notifications. */
+.setlist-panel {
+  grid-template-rows: 68px 44px minmax(88px, 1fr) auto 32px 52px;
+}
+.setlist-header {
+  align-items: center;
+  padding: 8px 12px;
+  gap: 10px;
+}
+.setlist-header > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.setlist-header span {
+  color: #d8e1e5;
+  font-size: 10px;
+  line-height: 1.35;
+  letter-spacing: 0.075em;
+  white-space: normal;
+}
+.setlist-header strong {
+  max-width: 100%;
+  margin: 0;
+  color: #c4d0d5;
+  font-size: 10px;
+  line-height: 1.3;
+  letter-spacing: 0.035em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.auto-play-button {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 9px;
+}
+.set-live-strip span,
+.set-live-strip small {
+  color: #aab8bf;
+  font-size: 9px;
+  line-height: 1.4;
+}
+.set-live-strip strong {
+  color: #eef3f5;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.set-live-strip button {
+  min-height: 30px;
+  font-size: 9px;
+}
+.set-moment {
+  min-height: 76px;
+  padding: 10px 11px;
+  gap: 10px;
+}
+.moment-copy strong { font-size: 12px; line-height: 1.35; }
+.moment-copy span,
+.moment-copy small { font-size: 10px; line-height: 1.4; }
+.moment-side,
+.moment-deck span { font-size: 9px; }
+
+.toast-stack {
+  right: 18px;
+  bottom: 18px;
+  gap: 9px;
+  max-width: min(460px, calc(100vw - 36px));
+}
+.toast {
+  min-width: min(300px, calc(100vw - 36px));
+  max-width: 460px;
+  padding: 14px 16px;
+  border-width: 1px;
+  border-left-width: 4px;
+  border-color: #596a73;
+  background: #10191f;
+  color: #e0e8ec;
+  font-family: var(--font-display), system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.72);
+}
+.toast.error {
+  border-color: #a84c55;
+  border-left-color: #ff6875;
+  background: #241519;
+}
+.toast.deck-a-toast { border-left-color: #ff8a56; }
+.toast.deck-b-toast { border-left-color: #63baff; }
+.toast strong {
+  margin-bottom: 5px;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: 0.015em;
+  line-height: 1.35;
+}
+@media (max-height: 800px) {
+  .setlist-panel { grid-template-rows: 64px 40px minmax(88px, 1fr) auto 30px 48px; }
+}
