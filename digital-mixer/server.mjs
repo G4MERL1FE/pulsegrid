@@ -540,6 +540,23 @@ async function collectBody(req, limit = 12 * 1024 * 1024) {
   return Buffer.concat(chunks);
 }
 
+async function checkRecordingEncoders() {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn("ffmpeg", ["-hide_banner", "-encoders"], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    child.stdout.on("data", (chunk) => { output = (output + chunk.toString()).slice(-200000); });
+    child.stderr.on("data", (chunk) => { output = (output + chunk.toString()).slice(-200000); });
+    child.once("error", (error) => reject(new Error(`FFmpeg is not available to PHASESHIFT: ${error.message}`)));
+    child.once("close", (code) => {
+      if (code !== 0) { reject(new Error("FFmpeg could not list its audio encoders.")); return; }
+      const required = ["pcm_s24le", "flac", "libmp3lame"];
+      const missing = required.filter((encoder) => !output.includes(encoder));
+      if (missing.length) reject(new Error(`FFmpeg is missing required encoder support: ${missing.join(", ")}.`));
+      else resolvePromise({ ok: true, encoders: required });
+    });
+  });
+}
+
 async function exportRecording(req, res, url) {
   const format = String(url.searchParams.get("format") || "wav").toLowerCase();
   const sampleRate = Number(req.headers["x-phaseshift-sample-rate"]);
@@ -1000,6 +1017,11 @@ const server = http.createServer(async (req, res) => {
     const libraryTrackMatch = /^\/api\/library\/([0-9a-f-]+)$/i.exec(url.pathname);
     if (req.method === "DELETE" && libraryTrackMatch) {
       await removeLibraryTrack(res, libraryTrackMatch[1]);
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/api/recording/health") {
+      try { json(res, 200, await checkRecordingEncoders()); }
+      catch (error) { json(res, 503, { ok: false, error: error.message || String(error) }); }
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/recording/export") {

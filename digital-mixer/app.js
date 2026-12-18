@@ -1769,6 +1769,9 @@ async function toggleRecording() {
     return;
   }
   try {
+    const encoderCheck = await fetch("/api/recording/health");
+    const encoderStatus = await encoderCheck.json().catch(() => ({}));
+    if (!encoderCheck.ok || !encoderStatus.ok) throw new Error(encoderStatus.error || "FFmpeg recording encoders are unavailable.");
     await context.audioWorklet.addModule(new URL("./recording-processor.js", import.meta.url));
     const stream = new ReadableStream({
       start(controller) { state.recordingController = controller; },
