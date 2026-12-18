@@ -1033,9 +1033,23 @@ function initializeLayoutResizers() {
   };
   const clampValue = (value, min, max) => Math.min(max, Math.max(min, value));
 
+  const libraryMinHeight = 320;
+  const getLibraryMaxHeight = () => Math.max(
+    libraryMinHeight,
+    Math.min(720, window.innerHeight - 383),
+  );
+  const updateLibraryAriaBounds = () => {
+    libraryHandle.setAttribute("aria-valuemin", String(libraryMinHeight));
+    libraryHandle.setAttribute("aria-valuemax", String(Math.round(getLibraryMaxHeight())));
+  };
+  updateLibraryAriaBounds();
+
   const savedLibraryHeight = readNumber("phaseshift-layout-library-height", NaN);
   if (Number.isFinite(savedLibraryHeight)) {
-    app.style.setProperty("--library-height", `${clampValue(savedLibraryHeight, 340, 720)}px`);
+    app.style.setProperty(
+      "--library-height",
+      `${clampValue(savedLibraryHeight, libraryMinHeight, getLibraryMaxHeight())}px`,
+    );
   }
 
   const savedWaveShare = readNumber("phaseshift-layout-wave-share", 0.4);
@@ -1073,8 +1087,8 @@ function initializeLayoutResizers() {
   bindPointerResize(libraryHandle, (event) => {
     const nextHeight = clampValue(
       libraryHandle._resizeStartHeight - (event.clientY - libraryHandle._resizeStartY),
-      340,
-      Math.min(720, window.innerHeight - 320),
+      libraryMinHeight,
+      getLibraryMaxHeight(),
     );
     app.style.setProperty("--library-height", `${nextHeight}px`);
     libraryHandle.setAttribute("aria-valuenow", String(Math.round(nextHeight)));
@@ -1082,21 +1096,31 @@ function initializeLayoutResizers() {
   }, () => {
     const height = libraryHandle._resizeCurrentHeight;
     if (Number.isFinite(height)) saveNumber("phaseshift-layout-library-height", Math.round(height));
+    updateLibraryAriaBounds();
   });
   libraryHandle.addEventListener("pointerdown", (event) => {
     libraryHandle._resizeStartY = event.clientY;
     libraryHandle._resizeStartHeight = $(".library-area")?.getBoundingClientRect().height || 280;
     libraryHandle._resizeCurrentHeight = libraryHandle._resizeStartHeight;
   }, true);
+  window.addEventListener("resize", () => {
+    const current = $(".library-area")?.getBoundingClientRect().height || libraryMinHeight;
+    const safeHeight = clampValue(current, libraryMinHeight, getLibraryMaxHeight());
+    app.style.setProperty("--library-height", `${safeHeight}px`);
+    updateLibraryAriaBounds();
+    saveNumber("phaseshift-layout-library-height", Math.round(safeHeight));
+  });
+
   libraryHandle.addEventListener("keydown", (event) => {
     if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const current = $(".library-area")?.getBoundingClientRect().height || 280;
     const step = event.shiftKey ? 40 : 12;
-    const next = event.key === "Home" ? 340
-      : event.key === "End" ? 720
-        : clampValue(current + (event.key === "ArrowUp" ? step : -step), 340, 720);
+    const next = event.key === "Home" ? libraryMinHeight
+      : event.key === "End" ? getLibraryMaxHeight()
+        : clampValue(current + (event.key === "ArrowUp" ? step : -step), libraryMinHeight, getLibraryMaxHeight());
     app.style.setProperty("--library-height", `${next}px`);
+    updateLibraryAriaBounds();
     libraryHandle.setAttribute("aria-valuenow", String(Math.round(next)));
     saveNumber("phaseshift-layout-library-height", Math.round(next));
   });
