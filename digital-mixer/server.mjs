@@ -606,6 +606,7 @@ async function exportRecording(req, res, url) {
       const stream = createReadStream(outputPath);
       stream.on("error", reject);
       res.on("finish", resolvePromise);
+      res.on("close", resolvePromise);
       stream.pipe(res);
     });
   } finally {

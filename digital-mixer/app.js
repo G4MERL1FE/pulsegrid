@@ -52,7 +52,6 @@ const state = {
   masterInput: null,
   masterGain: null,
   masterLimiter: null,
-  recordDestination: null,
   recordingNode: null,
   recordingController: null,
   recordingExportPromise: null,
@@ -900,7 +899,6 @@ async function initializeAudioEngine() {
   state.masterLimiter = context.createDynamicsCompressor();
   state.masterAnalyser = context.createAnalyser();
   state.masterGain = context.createGain();
-  state.recordDestination = context.createMediaStreamDestination();
   state.samplerGain = context.createGain();
 
   state.masterLimiter.threshold.value = -5;
@@ -918,7 +916,6 @@ async function initializeAudioEngine() {
   state.masterLimiter.connect(state.masterAnalyser);
   state.masterAnalyser.connect(state.masterGain);
   state.masterGain.connect(context.destination);
-  state.masterGain.connect(state.recordDestination);
   state.samplerGain.connect(state.masterInput);
 
   try {
