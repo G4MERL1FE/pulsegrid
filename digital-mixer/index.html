@@ -8,7 +8,7 @@
       content="PHASESHIFT — a local-first Windows DJ workstation with dual decks, live mixing and intelligent set planning."
     />
     <title>PHASESHIFT // DJ Workstation</title>
-    <link rel="stylesheet" href="./styles.css?v=20" />
+    <link rel="stylesheet" href="./styles.css?v=26" />
   </head>
   <body>
     <div class="boot-screen" id="bootScreen" aria-hidden="true">
@@ -50,8 +50,18 @@
             <span>MASTER</span>
             <input id="masterVolume" type="range" min="0" max="1.25" value="0.88" step="0.01" />
           </label>
-          <button class="top-button record-button" id="recordButton" title="Record the master output">
-            <span></span> REC
+          <div class="record-control">
+            <select id="recordFormat" aria-label="Recording format" title="Recording export format">
+              <option value="wav">WAV</option>
+              <option value="flac">FLAC</option>
+              <option value="mp3">MP3 320</option>
+            </select>
+            <button class="top-button record-button" id="recordButton" title="Record the master output">
+              <span></span> REC
+            </button>
+          </div>
+          <button class="top-button ai-dj-toggle" id="aiDjToggle" type="button" aria-pressed="false" title="Let PHASESHIFT AI take over the current cue-moment set">
+            <i></i> AI DJ <b>OFF</b>
           </button>
           <button class="top-button create-button" id="openCreateButton" title="Create a set from tracks in your library">
             CREATE
@@ -495,7 +505,7 @@
               <span>LIBRARY</span>
               <strong><b id="trackCount">0</b> TRACKS</strong>
             </div>
-            <button id="newCrateButton" title="Create a new crate">＋</button>
+            <button id="newCrateButton" title="Create a crate from the selected track, then drag tracks into it in the order you want AI DJ to play">＋</button>
           </div>
           <nav id="crateNav" aria-label="Playlists and crates">
             <p>COLLECTION</p>
@@ -536,6 +546,7 @@
                   <th class="index-col">#</th>
                   <th>TRACK</th>
                   <th>TAG</th>
+                  <th>GENRE</th>
                   <th>BPM</th>
                   <th>KEY</th>
                   <th>TIME</th>
@@ -678,6 +689,6 @@
 
     <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-    <script src="./app.js?v=24" type="module"></script>
+    <script src="./app.js?v=27" type="module"></script>
   </body>
 </html>

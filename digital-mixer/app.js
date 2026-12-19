@@ -52,9 +52,10 @@ const state = {
   masterInput: null,
   masterGain: null,
   masterLimiter: null,
-  recordDestination: null,
-  mediaRecorder: null,
-  recordChunks: [],
+  recordingNode: null,
+  recordingController: null,
+  recordingExportPromise: null,
+  recordingFormat: localStorage.getItem("phaseshift-recording-format") || "wav",
   samplerGain: null,
   samplerVolume: 0.8,
   samplerQuantize: 0.25,
@@ -65,6 +66,7 @@ const state = {
   analyzerReady: false,
   analyzerHealth: null,
   setRequest: "",
+  aiDjEnabled: false,
   setPlan: null,
   setAudit: null,
   setAuto: {
@@ -897,7 +899,6 @@ async function initializeAudioEngine() {
   state.masterLimiter = context.createDynamicsCompressor();
   state.masterAnalyser = context.createAnalyser();
   state.masterGain = context.createGain();
-  state.recordDestination = context.createMediaStreamDestination();
   state.samplerGain = context.createGain();
 
   state.masterLimiter.threshold.value = -5;
@@ -915,7 +916,6 @@ async function initializeAudioEngine() {
   state.masterLimiter.connect(state.masterAnalyser);
   state.masterAnalyser.connect(state.masterGain);
   state.masterGain.connect(context.destination);
-  state.masterGain.connect(state.recordDestination);
   state.samplerGain.connect(state.masterInput);
 
   try {
@@ -1630,6 +1630,25 @@ function updateKnobVisual(control, value) {
   control.setAttribute("aria-valuenow", String(Math.round(value * 100) / 100));
 }
 
+async function phaseshiftPrompt(title, initialValue = "") {
+  let dialog = $("#phaseshiftPrompt");
+  if (!dialog) {
+    dialog = document.createElement("dialog");
+    dialog.id = "phaseshiftPrompt";
+    dialog.style.cssText = "width:min(420px,calc(100vw - 32px));border:1px solid #53616b;border-radius:10px;padding:22px;background:#111820;color:#eef4f7;box-shadow:0 20px 70px #000b";
+    dialog.innerHTML = '<form method="dialog" style="display:grid;gap:14px"><strong id="phaseshiftPromptTitle" style="font:600 14px system-ui;letter-spacing:.08em"></strong><input id="phaseshiftPromptInput" autocomplete="off" style="padding:12px;background:#080d12;color:#fff;border:1px solid #53616b;border-radius:6px;font:14px system-ui"><div style="display:flex;justify-content:flex-end;gap:8px"><button value="cancel">CANCEL</button><button value="ok">SAVE</button></div></form>';
+    document.body.append(dialog);
+  }
+  $("#phaseshiftPromptTitle", dialog).textContent = title;
+  const input = $("#phaseshiftPromptInput", dialog);
+  input.value = initialValue;
+  dialog.returnValue = "cancel";
+  dialog.showModal();
+  input.focus();
+  input.select();
+  return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok" ? input.value : null), { once: true }));
+}
+
 function bindGlobalControls() {
   $("#enableAudioButton")?.addEventListener("click", ensureAudio);
   $("#fullscreenButton")?.addEventListener("click", () => {
@@ -1642,6 +1661,15 @@ function bindGlobalControls() {
     if (next) $("#sessionName").textContent = next.toUpperCase();
   });
   $("#recordButton")?.addEventListener("click", toggleRecording);
+  const recordFormat = $("#recordFormat");
+  if (recordFormat) {
+    recordFormat.value = ["wav", "flac", "mp3"].includes(state.recordingFormat) ? state.recordingFormat : "wav";
+    recordFormat.addEventListener("change", () => {
+      state.recordingFormat = recordFormat.value;
+      localStorage.setItem("phaseshift-recording-format", state.recordingFormat);
+    });
+  }
+  $("#aiDjToggle")?.addEventListener("click", () => setAiDjEnabled(!state.aiDjEnabled));
 
   let dragDepth = 0;
   window.addEventListener("dragenter", (event) => {
@@ -1741,34 +1769,114 @@ function bindGlobalControls() {
 
 async function toggleRecording() {
   const button = $("#recordButton");
-  if (state.mediaRecorder?.state === "recording") {
-    state.mediaRecorder.stop();
+  const formatSelect = $("#recordFormat");
+  if (formatSelect) {
+    state.recordingFormat = ["wav", "flac", "mp3"].includes(formatSelect.value) ? formatSelect.value : "wav";
+    localStorage.setItem("phaseshift-recording-format", state.recordingFormat);
+  }
+
+  if (state.recordingNode) {
+    state.recordingNode.port.postMessage({ type: "stop" });
     button?.classList.remove("active");
+    button?.classList.add("processing");
+    toast("Recording stopped", "Preparing the captured master audio for export.");
     return;
   }
+
   const ready = await ensureAudio();
-  if (!ready || !window.MediaRecorder) {
-    toast("Recording unavailable", "This browser does not expose MediaRecorder for the master bus.", "error");
+  const context = state.audioContext;
+  if (!ready || !context?.audioWorklet) {
+    toast("Recording unavailable", "This browser does not support the PHASESHIFT lossless recording engine.", "error");
     return;
   }
-  state.recordChunks = [];
-  state.mediaRecorder = new MediaRecorder(state.recordDestination.stream, { mimeType: preferredRecordingType() });
-  state.mediaRecorder.addEventListener("dataavailable", (event) => {
-    if (event.data.size) state.recordChunks.push(event.data);
-  });
-  state.mediaRecorder.addEventListener("stop", () => {
-    const blob = new Blob(state.recordChunks, { type: state.mediaRecorder.mimeType });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `pulsegrid-session-${new Date().toISOString().replace(/[:.]/g, "-")}.webm`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast("Recording captured", "Master output was saved as a WebM audio file.");
-  });
-  state.mediaRecorder.start(500);
-  button?.classList.add("active");
-  toast("Recording started", "Capturing the post-limiter master output.");
+
+  try {
+    const encoderCheck = await fetch("/api/recording/health");
+    const encoderStatus = await encoderCheck.json().catch(() => ({}));
+    if (!encoderCheck.ok || !encoderStatus.ok) throw new Error(encoderStatus.error || "FFmpeg recording encoders are unavailable.");
+    await context.audioWorklet.addModule(new URL("./recording-processor.js", import.meta.url));
+
+    state.recordingChunks = [];
+    state.recordingSampleRate = context.sampleRate;
+    const node = new AudioWorkletNode(context, "phaseshift-recording-processor", {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [2],
+      channelCount: 2,
+      channelCountMode: "explicit",
+    });
+    const silent = context.createGain();
+    silent.gain.value = 0;
+    node.port.onmessage = (event) => {
+      const message = event.data || {};
+      if (message.type === "pcm") {
+        state.recordingChunks.push(new Uint8Array(message.buffer));
+      } else if (message.type === "stopped") {
+        try { state.masterGain.disconnect(node); } catch {}
+        silent.disconnect();
+        node.disconnect();
+        state.recordingNode = null;
+        void exportCapturedRecording(button);
+      }
+    };
+    node.connect(silent);
+    silent.connect(context.destination);
+    state.masterGain.connect(node);
+    state.recordingNode = node;
+    button?.classList.add("active");
+    toast("Recording started", `Capturing uncompressed stereo master audio · ${state.recordingFormat.toUpperCase()}.`);
+  } catch (error) {
+    state.recordingChunks = [];
+    state.recordingNode?.disconnect();
+    state.recordingNode = null;
+    console.error(error);
+    toast("Recording could not start", error.message || String(error), "error");
+  }
+}
+
+async function exportCapturedRecording(button) {
+  if (state.recordingExportPromise) return state.recordingExportPromise;
+  const chunks = state.recordingChunks;
+  state.recordingChunks = [];
+  if (!chunks.length) {
+    button?.classList.remove("processing", "active");
+    toast("Recording export failed", "No audio samples were captured.", "error");
+    return;
+  }
+  state.recordingExportPromise = (async () => {
+    try {
+      const body = new Blob(chunks, { type: "application/x-phaseshift-pcm" });
+      const response = await fetch(`/api/recording/export?format=${encodeURIComponent(state.recordingFormat)}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-phaseshift-pcm",
+          "x-phaseshift-sample-rate": String(state.recordingSampleRate),
+        },
+        body,
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || `Recording export failed (${response.status})`);
+      }
+      const output = await response.blob();
+      const disposition = response.headers.get("content-disposition") || "";
+      const filename = disposition.match(/filename="([^"]+)"/i)?.[1] || `PHASESHIFT-session.${state.recordingFormat}`;
+      const url = URL.createObjectURL(output);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      toast("Recording exported", `Master audio saved as ${state.recordingFormat.toUpperCase()}.`);
+    } catch (error) {
+      console.error("Recording export failed", error);
+      toast("Recording export failed", error.message || String(error), "error");
+    } finally {
+      state.recordingExportPromise = null;
+      button?.classList.remove("processing", "active");
+    }
+  })();
+  return state.recordingExportPromise;
 }
 
 function preferredRecordingType() {
@@ -1809,15 +1917,20 @@ function bindLibraryControls() {
     renderLibrary();
   });
 
-  $("#newCrateButton")?.addEventListener("click", () => {
-    const name = window.prompt("New crate name")?.trim();
-    if (!name || state.crates[name]) return;
-    state.crates[name] = state.selectedTrackId ? [state.selectedTrackId] : [];
+  $("#newCrateButton")?.addEventListener("click", async () => {
+    const name = (await phaseshiftPrompt("NEW CRATE NAME"))?.trim();
+    if (!name) return;
+    if (state.crates[name]) {
+      toast("Crate already exists", "Choose a different name.", "error");
+      return;
+    }
+    const selectedTrackId = state.selectedTrackId;
+    state.crates[name] = selectedTrackId ? [selectedTrackId] : [];
     savePersistentState();
     renderCustomCrates();
     state.selectedList = `crate:${name}`;
     renderLibrary();
-    toast("Crate created", state.selectedTrackId ? `${name} · selected track added` : name);
+    toast("Crate created", selectedTrackId ? `${name} · selected track added` : name);
   });
 
   $("#trackRows")?.addEventListener("click", (event) => {
@@ -1838,6 +1951,21 @@ function bindLibraryControls() {
       event.preventDefault();
       event.stopPropagation();
       void runAiAnalysis(track);
+      return;
+    }
+
+    const genreChip = event.target.closest(".genre-chip");
+    if (genreChip) {
+      event.preventDefault();
+      event.stopPropagation();
+      void (async () => {
+        const next = await phaseshiftPrompt("TRACK GENRES · COMMA SEPARATED", (track.genres || []).join(", "));
+        if (next != null) {
+          track.genres = [...new Set(next.split(",").map((value) => value.trim()).filter(Boolean))];
+          savePersistentState();
+          renderLibrary();
+        }
+      })();
       return;
     }
 
@@ -1884,7 +2012,27 @@ function bindLibraryControls() {
     const row = event.target.closest("tr[data-track-id]");
     if (!row) return;
     event.dataTransfer.setData("application/x-pulsegrid-track", row.dataset.trackId);
-    event.dataTransfer.effectAllowed = "copy";
+    event.dataTransfer.effectAllowed = state.selectedList.startsWith("crate:") ? "move" : "copy";
+  });
+  $("#trackRows")?.addEventListener("dragover", (event) => {
+    if (state.selectedList.startsWith("crate:") && [...event.dataTransfer.types].includes("application/x-pulsegrid-track")) event.preventDefault();
+  });
+  $("#trackRows")?.addEventListener("drop", (event) => {
+    if (!state.selectedList.startsWith("crate:")) return;
+    const targetRow = event.target.closest("tr[data-track-id]");
+    const draggedId = event.dataTransfer.getData("application/x-pulsegrid-track");
+    if (!targetRow || !draggedId || draggedId === targetRow.dataset.trackId) return;
+    const crate = state.crates[state.selectedList.slice(6)];
+    if (!Array.isArray(crate)) return;
+    const from = crate.indexOf(draggedId);
+    const to = crate.indexOf(targetRow.dataset.trackId);
+    if (from < 0 || to < 0) return;
+    event.preventDefault();
+    crate.splice(from, 1);
+    crate.splice(from < to ? to - 1 : to, 0, draggedId);
+    savePersistentState();
+    renderLibrary();
+    toast("Crate order updated", "AI DJ will follow this track order when it takes over.");
   });
 }
 
@@ -1913,15 +2061,20 @@ function renderLibrary() {
   }
 
   if (search) {
-    tracks = tracks.filter((track) => [track.title, track.artist, track.tag, track.key, track.camelot].some((value) => String(value || "").toLowerCase().includes(search)));
+    tracks = tracks.filter((track) => [track.title, track.artist, track.tag, ...(track.genres || []), track.key, track.camelot].some((value) => String(value || "").toLowerCase().includes(search)));
   }
 
-  tracks.sort((a, b) => {
-    if (state.sortMode === "title") return a.title.localeCompare(b.title);
-    if (state.sortMode === "key") return String(a.camelot || "ZZ").localeCompare(String(b.camelot || "ZZ"), undefined, { numeric: true });
-    if (state.sortMode === "rating") return (b.rating || 0) - (a.rating || 0) || (b.energy || 0) - (a.energy || 0);
-    return (a.bpm || 999) - (b.bpm || 999) || a.title.localeCompare(b.title);
-  });
+  if (selectedList.startsWith("crate:")) {
+    const crateOrder = new Map((state.crates[selectedList.slice(6)] || []).map((id, index) => [id, index]));
+    tracks.sort((a, b) => (crateOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (crateOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+  } else {
+    tracks.sort((a, b) => {
+      if (state.sortMode === "title") return a.title.localeCompare(b.title);
+      if (state.sortMode === "key") return String(a.camelot || "ZZ").localeCompare(String(b.camelot || "ZZ"), undefined, { numeric: true });
+      if (state.sortMode === "rating") return (b.rating || 0) - (a.rating || 0) || (b.energy || 0) - (a.energy || 0);
+      return (a.bpm || 999) - (b.bpm || 999) || a.title.localeCompare(b.title);
+    });
+  }
 
   const body = $("#trackRows");
   if (!body) return;
@@ -1958,7 +2111,8 @@ function trackRowHtml(track, index) {
           <div class="track-names"><strong>${escapeHtml(track.title)}</strong><span>${escapeHtml(track.artist)}</span></div>
         </div>
       </td>
-      <td><span class="tag-chip" style="--tag-color:${escapeHtml(tagColor)}" title="Double-click to edit">${escapeHtml(track.tag || "UNTAGGED")}</span></td>
+      <td><span class="tag-chip" style="--tag-color:${escapeHtml(tagColor)}" title="Double-click to edit character tag">${escapeHtml(track.tag || "UNTAGGED")}</span></td>
+      <td><span class="genre-chip" title="Click to edit genre">${escapeHtml((track.genres || []).join(" · ") || "ADD GENRE")}</span></td>
       <td class="bpm-cell">${analysis}</td>
       <td class="key-cell">${key}</td>
       <td>${formatClock(track.duration || 0)}</td>
@@ -2025,6 +2179,7 @@ function createTrackFromLibraryRecord(record, file = null) {
     gridOffset: Number(analysis?.downbeats?.[0] ?? analysis?.beats?.[0]) || 0,
     duration: Number(analysis?.duration) || 0,
     tag: "UNANALYZED",
+    genres: [],
     rating: 0,
     energy: Number(analysis?.energy_overall) || 0,
     color: HOT_CUE_COLORS[state.tracks.length % HOT_CUE_COLORS.length],
@@ -2711,7 +2866,7 @@ function bindSetCreationControls() {
 
   $("#autoPlayButton")?.addEventListener("click", () => {
     if (state.setAuto.active) takeManualControl();
-    else startAutoPlay();
+    else setAiDjEnabled(true);
   });
   $("#takeManualButton")?.addEventListener("click", takeManualControl);
   $("#clearSetButton")?.addEventListener("click", () => {
@@ -2942,16 +3097,56 @@ function replaceSetMoment(index, trackId) {
   rebuildEditedSet(ids, `Replaced track ${String(index + 1).padStart(2, "0")} with ${replacement.title}`);
 }
 
-async function rebuildEditedSet(trackIds, actionLabel) {
+function preserveUnchangedTransitionApprovals(previousPlan, nextPlan) {
+  if (!previousPlan?.moments?.length || !nextPlan?.moments?.length) return;
+  const approvals = new Map();
+  previousPlan.moments.forEach((moment, index) => {
+    if (!moment.transitionOut || !transitionHasCurrentListeningApproval(previousPlan, index)) return;
+    const signature = transitionCueSignature(previousPlan, index);
+    if (!signature) return;
+    approvals.set(signature, {
+      manualVocalOk: moment.transitionOut.manualVocalOkSignature === signature,
+    });
+  });
+  nextPlan.moments.forEach((moment, index) => {
+    if (!moment.transitionOut) return;
+    const signature = transitionCueSignature(nextPlan, index);
+    const approval = signature ? approvals.get(signature) : null;
+    if (!approval) return;
+    moment.transitionOut.manualListenedSignature = signature;
+    if (approval.manualVocalOk) moment.transitionOut.manualVocalOkSignature = signature;
+    if (moment.transitionOut.audit) {
+      moment.transitionOut.audit.manual_listened_ok = true;
+      if (approval.manualVocalOk) moment.transitionOut.audit.manual_vocal_ok = true;
+    }
+  });
+}
+
+async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
   if (state.setAuto.active || state.setEdit.busy || !trackIds.length) return false;
   const tracks = trackIds.map((id) => state.tracks.find((track) => track.id === id)).filter(Boolean);
   if (tracks.length !== trackIds.length || tracks.some((track) => !track.cueReady || !track.bassAnalysis)) {
     toast("Tracklist edit rejected", "Every replacement must finish structure analysis first.", "error");
     return false;
   }
-  const parsed = state.setPlan?.parsed || parseSetRequest();
+  const parsed = options.useCurrentBrief ? parseSetRequest() : state.setPlan?.parsed || parseSetRequest();
+  const constraintViolations = tracks.filter((track) => {
+    const bpm = Number(track.bpm);
+    if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || bpm > parsed.maxBpm))) return true;
+    if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => {
+      const value = String(tag).toLowerCase();
+      const wanted = genre.toLowerCase();
+      return value === wanted || (wanted === "techno" && value.includes("techno"));
+    }))) return true;
+    return false;
+  });
+  if (constraintViolations.length) {
+    toast("Tracklist does not meet the brief", `${constraintViolations.length} selected tracks violate the requested genre or BPM limit. Correct the crate or change the brief before enabling AI DJ.`, "error");
+    return false;
+  }
   const basePlan = state.setPlan;
   const oldIds = planTrackIds(basePlan);
+  let rebuiltForAiDj = false;
   const requestId = ++state.setEdit.requestId;
   state.setEdit.busy = true;
   state.setEdit.replaceIndex = -1;
@@ -2966,10 +3161,13 @@ async function rebuildEditedSet(trackIds, actionLabel) {
         mode: "ordered-rebuild",
         preserveOrder: true,
         clientRevision: requestId,
-        request: state.setPlan?.request || parsed.request,
+        request: options.useCurrentBrief ? parsed.request : state.setPlan?.request || parsed.request,
         targetMinutes: parsed.targetMinutes,
         toleranceMinutes: parsed.toleranceMinutes,
         profile: parsed.profile,
+        minBpm: parsed.minBpm,
+        maxBpm: parsed.maxBpm,
+        minBpmExclusive: parsed.minBpmExclusive,
         tracks: tracks.map((track) => ({
           id: track.id,
           title: track.title,
@@ -2980,11 +3178,21 @@ async function rebuildEditedSet(trackIds, actionLabel) {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.ok) throw new Error(payload.error || `Set planner returned ${response.status}`);
+    const bpmViolations = (payload.plan?.tracks || []).filter((item) => {
+      const bpm = Number(item.bpm);
+      return !Number.isFinite(bpm) || bpm <= 0
+        || (parsed.minBpm !== null && parsed.minBpm !== undefined && (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))
+        || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && bpm > parsed.maxBpm);
+    });
+    if (bpmViolations.length) throw new Error("The planner returned tracks outside your requested BPM limit. No set was created.");
     if (requestId !== state.setEdit.requestId || Number(payload.clientRevision) !== requestId || state.setPlan !== basePlan) return false;
     cancelPlanTransitionAudits(basePlan);
     invalidateSmartCueOverridesForAdjacency(oldIds, rawPlanTrackIds(payload.plan));
     state.setAudit = payload.audit;
-    state.setPlan = buildCueMomentPlan(payload.plan, payload.audit, parsed);
+    const rebuiltPlan = buildCueMomentPlan(payload.plan, payload.audit, parsed);
+    preserveUnchangedTransitionApprovals(basePlan, rebuiltPlan);
+    state.setPlan = rebuiltPlan;
+    rebuiltForAiDj = true;
     resetSetAutoState("IDLE");
     const reviewCount = Number(payload.audit?.summary?.review || 0) + Number(payload.audit?.summary?.fail || 0);
     toast("Tracklist rebuilt", `${actionLabel} · ${state.setPlan.moments.length} tracks · ${reviewCount ? `${reviewCount} transitions need review` : "audit passed"}`);
@@ -2999,12 +3207,28 @@ async function rebuildEditedSet(trackIds, actionLabel) {
       state.setEdit.busy = false;
       renderSetlist();
       renderSetCreationReadiness();
+      if (rebuiltForAiDj && state.aiDjEnabled) void startAutoPlay();
     }
   }
 }
 
 function parseSetRequest(text = state.setRequest) {
   const request = String(text || "").trim();
+  const genreOptions = ["Progressive House", "Melodic Techno", "Hard Techno", "Tech House", "Deep House", "Drum & Bass", "Techno", "Trance"];
+  const requestedGenres = genreOptions.filter((genre) => request.toLowerCase().includes(genre.toLowerCase()));
+  if (requestedGenres.some((genre) => genre !== "Techno" && genre.toLowerCase().includes("techno"))) {
+    requestedGenres.splice(requestedGenres.indexOf("Techno"), 1);
+  }
+  const bpmRangeMatch = request.match(/\b(?:between\s*)?(\d{2,3})\s*(?:-|–|to)\s*(\d{2,3})\s*bpm\b|\bbetween\s*(\d{2,3})\s*and\s*(\d{2,3})\s*bpm\b/i);
+  const exclusiveBpmMatch = request.match(/\b(?:over|above|faster\s+than|>)\s*(\d{2,3})\s*(?:bpm)?\b/i);
+  const inclusiveBpmMatch = request.match(/\b(?:at\s+least|minimum|min\.?|from|at)\s*(\d{2,3})\s*bpm\b|\b(\d{2,3})\s*\+\s*bpm\b/i);
+  const bareBpmMatch = request.match(/\b(\d{2,3})\s*bpm\b/i);
+  const rangeMin = bpmRangeMatch ? Number(bpmRangeMatch[1] || bpmRangeMatch[3]) : null;
+  const rangeMax = bpmRangeMatch ? Number(bpmRangeMatch[2] || bpmRangeMatch[4]) : null;
+  const bpmMatch = exclusiveBpmMatch || inclusiveBpmMatch || bareBpmMatch;
+  const minBpm = rangeMin ?? (bpmMatch ? Number(bpmMatch[1] || bpmMatch[2]) : null);
+  const maxBpm = rangeMax;
+  const minBpmExclusive = Boolean(exclusiveBpmMatch) && !bpmRangeMatch;
   const durationMatch = request.match(/(\d{1,3})\s*(?:±\s*(\d{1,2})\s*)?(?:分钟|min(?:ute)?s?|m\b)/i);
   const targetMinutes = clamp(Number(durationMatch?.[1]) || 30, 5, 180);
   const toleranceMinutes = clamp(Number(durationMatch?.[2]) || 5, 1, 15);
@@ -3016,12 +3240,16 @@ function parseSetRequest(text = state.setRequest) {
     request,
     targetMinutes,
     toleranceMinutes,
+    requestedGenres,
+    minBpm,
+    maxBpm,
+    minBpmExclusive,
     profile: festival ? "festival-cue-moments" : "melodic-heavy",
     festival,
     emotionalFinale,
     heavy,
     harmonicSafe,
-    summary: `${targetMinutes}±${toleranceMinutes}m / ${festival ? "festival cue moments" : "melodic-heavy"} / complete drops / ${harmonicSafe ? "harmonic safe" : "key flexible"}${emotionalFinale ? " / emotional finale" : ""}`,
+    summary: `${targetMinutes}±${toleranceMinutes}m / ${requestedGenres.join(", ") || (festival ? "festival cue moments" : "melodic-heavy")} / ${minBpm ? `${minBpmExclusive ? ">" : "≥"}${minBpm}${maxBpm ? `–${maxBpm}` : ""} BPM` : "any BPM"} / complete drops / ${harmonicSafe ? "harmonic safe" : "key flexible"}${emotionalFinale ? " / emotional finale" : ""}`,
   };
 }
 
@@ -3089,12 +3317,23 @@ async function createSetPlan() {
     toast("Set is live", "Take manual control before creating a new set plan.", "error");
     return;
   }
-  const readyTracks = state.tracks.filter((track) => track.cueReady && track.bassAnalysis);
+  const parsed = parseSetRequest();
+  const readyTracks = state.tracks.filter((track) => {
+    if (!track.cueReady || !track.bassAnalysis) return false;
+    const bpm = Number(track.bpm);
+    if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || bpm > parsed.maxBpm))) return false;
+    if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => {
+      const value = String(tag).toLowerCase();
+      const wanted = genre.toLowerCase();
+      return value === wanted || (wanted === "techno" && value.includes("techno"));
+    }))) return false;
+    return true;
+  });
   if (!readyTracks.length) {
-    toast("No structure-ready tracks", "Analyze songs first, then review low-confidence structure maps.", "error");
+    const reasons = [parsed.requestedGenres.length ? `genre: ${parsed.requestedGenres.join(", ")}` : "", parsed.minBpm !== null && parsed.minBpm !== undefined ? `BPM ${parsed.minBpmExclusive ? ">" : "≥"} ${parsed.minBpm}${parsed.maxBpm ? `–${parsed.maxBpm}` : ""}` : ""].filter(Boolean).join(" and ");
+    toast(reasons ? "No tracks match your request" : "No structure-ready tracks", reasons ? `No analysed tracks match ${reasons}. Add genre tags or analyse suitable tracks; the planner will not substitute slower or different-genre tracks.` : "Analyze songs first, then review low-confidence structure maps.", "error");
     return;
   }
-  const parsed = parseSetRequest();
   if (!parsed.request) {
     toast("Describe the set", "Add a duration, style and energy arc before creating the plan.", "error");
     $("#setRequest")?.focus();
@@ -3106,6 +3345,7 @@ async function createSetPlan() {
   const basePlan = state.setPlan;
   const oldIds = planTrackIds(basePlan);
   const requestId = ++state.setEdit.requestId;
+  let createdForAiDj = false;
   state.setEdit.busy = true;
   state.setEdit.replaceIndex = -1;
   state.setEdit.query = "";
@@ -3136,6 +3376,13 @@ async function createSetPlan() {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.ok) throw new Error(payload.error || `Set planner returned ${response.status}`);
+    const bpmViolations = (payload.plan?.tracks || []).filter((item) => {
+      const bpm = Number(item.bpm);
+      return !Number.isFinite(bpm) || bpm <= 0
+        || (parsed.minBpm !== null && parsed.minBpm !== undefined && (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))
+        || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && bpm > parsed.maxBpm);
+    });
+    if (bpmViolations.length) throw new Error("The planner returned tracks outside your requested BPM limit. No set was created.");
     if (requestId !== state.setEdit.requestId || Number(payload.clientRevision) !== requestId || state.setPlan !== basePlan) return;
     if (state.setAuto.active) {
       toast("New plan held", "The current set went live while planning. Take manual control and create again to replace it.", "error");
@@ -3145,12 +3392,13 @@ async function createSetPlan() {
     invalidateSmartCueOverridesForAdjacency(oldIds, rawPlanTrackIds(payload.plan));
     state.setAudit = payload.audit;
     state.setPlan = buildCueMomentPlan(payload.plan, payload.audit, parsed);
+    createdForAiDj = true;
     resetSetAutoState("IDLE");
     renderSetlist();
     renderSetCreationReadiness();
     openCreateWorkspace(false);
     const reviewCount = Number(payload.audit?.summary?.review || 0) + Number(payload.audit?.summary?.fail || 0);
-    toast("Cue-moment set created", `${state.setPlan.moments.length} moments · ${formatClock(state.setPlan.estimatedDurationSec)}${reviewCount ? ` · ${reviewCount} transitions need audition` : " · audit passed"}`);
+    toast("Cue-moment set created", `${state.setPlan.moments.length} moments · ${formatClock(state.setPlan.estimatedDurationSec)}${reviewCount ? ` · ${reviewCount} transition notes` : " · audit passed"}`);
   } catch (error) {
     if (requestId !== state.setEdit.requestId) return;
     console.error(error);
@@ -3162,6 +3410,7 @@ async function createSetPlan() {
     if (requestId === state.setEdit.requestId) state.setEdit.busy = false;
     renderSetlist();
     renderSetCreationReadiness();
+    if (requestId === state.setEdit.requestId && createdForAiDj && state.aiDjEnabled) void startAutoPlay();
   }
 }
 
@@ -3841,7 +4090,7 @@ function transitionSafetyLabel(plan, index) {
   if (transitionNeedsListening(plan, index)) {
     return transitionHasCurrentListeningApproval(plan, index)
       ? { label: "LISTENED OK", safe: true }
-      : { label: "REVIEW · LISTEN REQUIRED", safe: false };
+      : { label: "AI DJ READY · REVIEW OPTIONAL", safe: true };
   }
   return { label: "SAFE", safe: true };
 }
@@ -3876,9 +4125,15 @@ function renderSetlist() {
     && transitionNeedsListening(plan, index)
     && transitionHasCurrentListeningApproval(plan, index)
   )).length;
+  const advisoryCount = plan.moments.filter((moment, index, moments) => (
+    index < moments.length - 1
+    && transitionNeedsListening(plan, index)
+    && !transitionHasCurrentListeningApproval(plan, index)
+    && String(moment.transitionOut?.audit?.status || "") !== "fail"
+  )).length;
   if (summary) summary.textContent = state.setEdit.busy
     ? "REPLANNING ORDER · TRANSITIONS · CUE 5/8…"
-    : `${plan.moments.length} MOMENTS · ${formatClock(plan.estimatedDurationSec)} · ${reviewCount ? `${reviewCount} REVIEW` : listenedCount ? `${listenedCount} LISTENED · READY` : "AUDIT PASS"}`;
+    : `${plan.moments.length} MOMENTS · ${formatClock(plan.estimatedDurationSec)} · ${reviewCount ? `${reviewCount} BLOCKED` : advisoryCount ? `${advisoryCount} ADVISORY · AI DJ READY` : listenedCount ? `${listenedCount} LISTENED · READY` : "AUDIT PASS"}`;
   if (auto) auto.disabled = state.setEdit.busy;
   if (clear) clear.disabled = state.setEdit.busy;
   root.innerHTML = plan.moments.map((moment, index) => {
@@ -4031,7 +4286,10 @@ async function startAutoPlay() {
   if (!plan?.moments?.length || state.setAuto.active || state.setEdit.busy) return;
   const issues = validateAutoPlayCues(plan);
   if (issues.length) {
-    toast("Auto Play is not ready", issues[0], "error");
+    state.aiDjEnabled = false;
+    const aiButton = $("#aiDjToggle");
+    if (aiButton) { aiButton.classList.remove("enabled"); aiButton.setAttribute("aria-pressed", "false"); aiButton.innerHTML = "<i></i> AI DJ <b>OFF</b>"; }
+    toast("AI DJ is not ready", issues[0], "error");
     return;
   }
   const first = plan.moments[0];
@@ -4076,6 +4334,9 @@ async function startAutoPlay() {
     state.setAuto.active = false;
     state.setAuto.transitioning = false;
     state.setAuto.runId += 1;
+    state.aiDjEnabled = false;
+    const aiButton = $("#aiDjToggle");
+    if (aiButton) { aiButton.classList.remove("enabled"); aiButton.setAttribute("aria-pressed", "false"); aiButton.innerHTML = "<i></i> AI DJ <b>OFF</b>"; }
     cancelDeckMomentLoads();
     updateAutoPlayUi("CUE REVIEW");
     renderSetlist();
@@ -4113,8 +4374,8 @@ function validateAutoTransition(plan, index) {
   } else if (auditStatus === "fail" && !takeoverListeningAllowed) {
     const guidance = String(moment.transitionOut?.audit?.recommended_action || "").trim();
     issues.push(`${route}: ${moment.title} Cue 8 → ${nextMoment.title} Cue 5 failed transition audit. ${guidance || "Adjust this pair or replace a track."}`);
-  } else if (transitionNeedsListening(plan, index) && !transitionHasCurrentListeningApproval(plan, index)) {
-    issues.push(`${route}: load CHECK A8→B5, audition it, then confirm LISTENED OK.`);
+  } else if (auditStatus === "fail" && takeoverListeningAllowed && !transitionHasCurrentListeningApproval(plan, index)) {
+    issues.push(`${route}: audition this flagged transition, then confirm LISTENED OK.`);
   }
   return issues;
 }
@@ -4800,6 +5061,13 @@ function finishAutoTransition() {
 }
 
 function finishAutoPlay() {
+  state.aiDjEnabled = false;
+  const aiButton = $("#aiDjToggle");
+  if (aiButton) {
+    aiButton.classList.remove("enabled");
+    aiButton.setAttribute("aria-pressed", "false");
+    aiButton.innerHTML = "<i></i> AI DJ <b>OFF</b>";
+  }
   const current = state.decks[state.setAuto.currentDeck];
   current?.audio.pause();
   state.setAuto.active = false;
@@ -4813,7 +5081,75 @@ function finishAutoPlay() {
   toast("Set complete", `${formatClock(state.setPlan?.estimatedDurationSec || 0)} · ${state.setPlan?.moments?.length || 0} cue moments`);
 }
 
+function setAiDjEnabled(enabled) {
+  state.aiDjEnabled = Boolean(enabled);
+  const button = $("#aiDjToggle");
+  if (button) {
+    button.classList.toggle("enabled", state.aiDjEnabled);
+    button.setAttribute("aria-pressed", String(state.aiDjEnabled));
+    button.innerHTML = `<i></i> AI DJ <b>${state.aiDjEnabled ? "ON" : "OFF"}</b>`;
+  }
+  if (!state.aiDjEnabled) {
+    if (state.setAuto.active) takeManualControl();
+    else toast("AI DJ off", "Manual control is active. Playback is not interrupted.");
+    return;
+  }
+  if (state.setAuto.active) return;
+  if (state.selectedList.startsWith("crate:")) {
+    const crateName = state.selectedList.slice(6);
+    const orderedIds = [...(state.crates[crateName] || [])];
+    if (orderedIds.length < 2) {
+      state.aiDjEnabled = false;
+      if (button) { button.classList.remove("enabled"); button.setAttribute("aria-pressed", "false"); button.innerHTML = "<i></i> AI DJ <b>OFF</b>"; }
+      toast("Add tracks to this crate", "A manual AI DJ set needs at least two tracks in the selected crate.", "error");
+      return;
+    }
+    const currentBrief = parseSetRequest();
+    const existingIds = planTrackIds();
+    const sameOrder = existingIds.length === orderedIds.length
+      && existingIds.every((id, index) => id === orderedIds[index]);
+    const sameBrief = state.setPlan?.parsed?.request === currentBrief.request;
+    if (sameOrder && sameBrief) {
+      void startAutoPlay();
+      return;
+    }
+    void rebuildEditedSet(orderedIds, `AI DJ takeover · ${crateName}`, { useCurrentBrief: true });
+    return;
+  }
+  if (state.setPlan?.moments?.length) {
+    void startAutoPlay();
+    return;
+  }
+  const search = $("#librarySearch")?.value.trim().toLowerCase() || "";
+  const visibleTracks = [...state.tracks].filter((track) => {
+    if (state.selectedList === "recent") return Date.now() - track.dateAdded < 1000 * 60 * 60 * 24 * 5;
+    if (state.selectedList === "analyzing") return !track.analyzed || track.analyzing;
+    if (state.selectedList === "harmonic") {
+      const masterTrack = state.decks[state.masterDeck]?.track;
+      return masterTrack ? isHarmonicMatch(track.camelot, masterTrack.camelot) : Boolean(track.camelot && track.camelot !== "—");
+    }
+    if (state.selectedList === "peak") return (track.rating || 0) >= 4 && (track.energy || 0) >= 8.5;
+    if (state.selectedList === "melodic") return /melodic|vocal|anthem/i.test(track.tag || "");
+    return true;
+  }).filter((track) => !search || [track.title, track.artist, track.tag, ...(track.genres || []), track.key, track.camelot].some((value) => String(value || "").toLowerCase().includes(search)));
+  const eligibleTracks = visibleTracks.filter((track) => track.cueReady && track.bassAnalysis);
+  if (eligibleTracks.length >= 2) {
+    toast("AI DJ building from library", `${eligibleTracks.length} structure-ready tracks in the selected library view. Your set brief and genre/BPM limits will be applied.`);
+    void rebuildEditedSet(eligibleTracks.map((track) => track.id), "AI DJ library takeover", { useCurrentBrief: true });
+    return;
+  }
+  openCreateWorkspace(true);
+  toast("AI DJ armed", `Select at least two analysed tracks in the library, or create a crate to set a specific play order. ${eligibleTracks.length} tracks in this view are currently structure-ready.`);
+}
+
 function takeManualControl() {
+  state.aiDjEnabled = false;
+  const aiButton = $("#aiDjToggle");
+  if (aiButton) {
+    aiButton.classList.remove("enabled");
+    aiButton.setAttribute("aria-pressed", "false");
+    aiButton.innerHTML = "<i></i> AI DJ <b>OFF</b>";
+  }
   if (!state.setAuto.active) return;
   state.setAuto.active = false;
   state.setAuto.manual = true;
@@ -5111,6 +5447,7 @@ function buildPersistentStateSnapshot() {
     keyMode: track.keyMode,
     rating: track.rating,
     tag: track.tag,
+    genres: Array.isArray(track.genres) ? track.genres : [],
     hotCues: track.hotCues,
     hotCueOverrides: track.hotCueOverrides,
     memoryCues: track.memoryCues,

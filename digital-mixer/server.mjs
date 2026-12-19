@@ -540,6 +540,99 @@ async function collectBody(req, limit = 12 * 1024 * 1024) {
   return Buffer.concat(chunks);
 }
 
+async function checkRecordingEncoders() {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn("ffmpeg", ["-hide_banner", "-encoders"], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    child.stdout.on("data", (chunk) => { output = (output + chunk.toString()).slice(-200000); });
+    child.stderr.on("data", (chunk) => { output = (output + chunk.toString()).slice(-200000); });
+    child.once("error", (error) => reject(new Error(`FFmpeg is not available to PHASESHIFT: ${error.message}`)));
+    child.once("close", (code) => {
+      if (code !== 0) { reject(new Error("FFmpeg could not list its audio encoders.")); return; }
+      const required = ["pcm_s24le", "flac", "libmp3lame"];
+      const missing = required.filter((encoder) => !output.includes(encoder));
+      if (missing.length) reject(new Error(`FFmpeg is missing required encoder support: ${missing.join(", ")}.`));
+      else resolvePromise({ ok: true, encoders: required });
+    });
+  });
+}
+
+async function exportRecording(req, res, url) {
+  const format = String(url.searchParams.get("format") || "wav").toLowerCase();
+  const sampleRate = Number(req.headers["x-phaseshift-sample-rate"]);
+  if (req.headers["content-type"] !== "application/x-phaseshift-pcm" || !Number.isInteger(sampleRate) || sampleRate < 32000 || sampleRate > 96000) {
+    throw httpError(415, "Recording input must be uncompressed stereo PCM from the PHASESHIFT recorder.");
+  }
+  const formats = {
+    wav: { extension: "wav", codec: "pcm_s24le", mime: "audio/wav" },
+    flac: { extension: "flac", codec: "flac", mime: "audio/flac" },
+    mp3: { extension: "mp3", codec: "libmp3lame", mime: "audio/mpeg" },
+  };
+  const selected = formats[format];
+  if (!selected) throw httpError(400, "Unsupported recording format. Choose WAV, FLAC or MP3.");
+  const id = randomUUID();
+  const outputPath = join(RUNTIME_ROOT, `recording-${id}.${selected.extension}`);
+  let child;
+  try {
+    await new Promise(async (resolvePromise, reject) => {
+      child = spawn("ffmpeg", [
+        "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "f32le", "-ar", String(sampleRate), "-ac", "2", "-i", "pipe:0",
+        "-map", "0:a:0", "-vn", "-c:a", selected.codec,
+        ...(format === "mp3" ? ["-b:a", "320k"] : []),
+        ...(format === "flac" ? ["-compression_level", "8", "-bits_per_raw_sample", "24"] : []),
+        "-f", selected.extension, outputPath,
+      ], { windowsHide: true, stdio: ["pipe", "ignore", "pipe"] });
+      let stderr = "";
+      let byteCount = 0;
+      let settled = false;
+      const fail = (error) => { if (!settled) { settled = true; reject(error); } };
+      child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString()).slice(-5000); });
+      child.once("error", (error) => fail(new Error(`FFmpeg could not start: ${error.message}. Confirm FFmpeg is installed and available to PHASESHIFT.`)));
+      child.once("close", (code) => {
+        if (settled) return;
+        settled = true;
+        if (code === 0 && byteCount > 0) resolvePromise();
+        else reject(new Error(`FFmpeg could not encode ${format.toUpperCase()}: ${stderr || `exit ${code}`}`));
+      });
+      try {
+        for await (const chunk of req) {
+          byteCount += chunk.length;
+          if (byteCount > 2 * 1024 * 1024 * 1024) throw httpError(413, "Recording exceeds the 2 GB session export limit.");
+          if (!child.stdin.write(chunk)) await new Promise((done, rejectDrain) => {
+            child.stdin.once("drain", done);
+            child.stdin.once("error", rejectDrain);
+          });
+        }
+        if (byteCount % 8 !== 0) throw new Error("Recording PCM stream ended on an incomplete stereo frame.");
+        child.stdin.end();
+      } catch (error) {
+        child.kill();
+        fail(error);
+      }
+    });
+    const info = await stat(outputPath);
+    if (!info.size) throw new Error("FFmpeg produced an empty recording.");
+    const filename = `PHASESHIFT-${new Date().toISOString().replace(/[:.]/g, "-")}.${selected.extension}`;
+    res.writeHead(200, {
+      "content-type": selected.mime,
+      "content-length": info.size,
+      "content-disposition": `attachment; filename="${filename}"`,
+      "cache-control": "no-store",
+    });
+    await new Promise((resolvePromise, reject) => {
+      const stream = createReadStream(outputPath);
+      stream.on("error", reject);
+      stream.on("close", resolvePromise);
+      res.on("close", () => stream.destroy());
+      stream.pipe(res);
+    });
+  } finally {
+    child?.kill();
+    await unlink(outputPath).catch(() => {});
+  }
+}
+
 async function receiveAudio(req, outputPath) {
   await mkdir(resolve(outputPath, ".."), { recursive: true });
   const stream = createWriteStream(outputPath, { flags: "wx" });
@@ -621,7 +714,32 @@ async function createPlan(req, res) {
   const jobRoot = join(RUNTIME_ROOT, jobId);
   const analysisRoot = join(jobRoot, "analysis");
   await mkdir(analysisRoot, { recursive: true });
-  const normalized = body.tracks.map(normalizeAnalysisForPlan);
+  let normalized = body.tracks.map(normalizeAnalysisForPlan);
+  const minBpm = Number.isFinite(Number(body.minBpm)) && body.minBpm !== null ? Number(body.minBpm) : null;
+  const maxBpm = Number.isFinite(Number(body.maxBpm)) && body.maxBpm !== null ? Number(body.maxBpm) : null;
+  const minBpmExclusive = Boolean(body.minBpmExclusive);
+  const bpmConstrained = minBpm !== null || maxBpm !== null;
+  const bpmOf = (track) => Number(track.bpm);
+  if (bpmConstrained) {
+    const invalid = normalized.filter((track) => {
+      const bpm = bpmOf(track);
+      return !Number.isFinite(bpm) || bpm <= 0
+        || (minBpm !== null && (minBpmExclusive ? bpm <= minBpm : bpm < minBpm))
+        || (maxBpm !== null && bpm > maxBpm);
+    });
+    if (body.preserveOrder || body.mode === "ordered-rebuild") {
+      if (invalid.length) throw httpError(422, "Your ordered crate contains tracks without a usable BPM or outside the requested BPM limit. Adjust the crate or change the brief.");
+    } else {
+      normalized = normalized.filter((track) => {
+        const bpm = bpmOf(track);
+        return Number.isFinite(bpm) && bpm > 0
+          && (minBpm === null || (minBpmExclusive ? bpm > minBpm : bpm >= minBpm))
+          && (maxBpm === null || bpm <= maxBpm);
+      });
+      if (!normalized.length) throw httpError(422, "No analysed tracks meet the requested BPM limit. Analyse more tracks or widen the BPM range.");
+    }
+  }
+  if (!normalized.length) throw httpError(422, "No tracks remain after applying the requested constraints.");
   const normalizedIds = normalized.map((item) => item.track_id);
   if (new Set(normalizedIds).size !== normalizedIds.length) throw new Error("Track IDs collide after normalization");
   await Promise.all(normalized.map((item, index) => writeFile(
@@ -646,6 +764,15 @@ async function createPlan(req, res) {
   await runMaker(jobRoot, ["audit-transitions", "--project", jobRoot]);
   const plan = JSON.parse(await readFile(join(jobRoot, "setplan", "set_plan.json"), "utf8"));
   const audit = JSON.parse(await readFile(join(jobRoot, "setplan", "transition_audit.json"), "utf8"));
+  if (bpmConstrained) {
+    const violations = (plan.tracks || []).filter((track) => {
+      const bpm = Number(track.bpm);
+      return !Number.isFinite(bpm) || bpm <= 0
+        || (minBpm !== null && (minBpmExclusive ? bpm <= minBpm : bpm < minBpm))
+        || (maxBpm !== null && bpm > maxBpm);
+    });
+    if (violations.length) throw httpError(422, "The planner produced tracks outside the requested BPM limit. No set was returned.");
+  }
   json(res, 200, {
     ok: true,
     jobId,
@@ -924,6 +1051,15 @@ const server = http.createServer(async (req, res) => {
     const libraryTrackMatch = /^\/api\/library\/([0-9a-f-]+)$/i.exec(url.pathname);
     if (req.method === "DELETE" && libraryTrackMatch) {
       await removeLibraryTrack(res, libraryTrackMatch[1]);
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/api/recording/health") {
+      try { json(res, 200, await checkRecordingEncoders()); }
+      catch (error) { json(res, 503, { ok: false, error: error.message || String(error) }); }
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/recording/export") {
+      await exportRecording(req, res, url);
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/analyze") {
