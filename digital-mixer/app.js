@@ -6178,6 +6178,9 @@ window.addEventListener("beforeunload", () => {
 
 window.PULSEGRID = state;
 initializeApp().catch((error) => {
+  const message = error?.message || String(error);
+  document.documentElement.dataset.startupError = message;
   console.error("PHASESHIFT could not initialize the DJ workstation", error);
-  toast("PHASESHIFT startup failed", error.message || String(error), "error");
+  $("#bootScreen")?.classList.add("hidden");
+  toast("PHASESHIFT startup failed", message, "error");
 });
