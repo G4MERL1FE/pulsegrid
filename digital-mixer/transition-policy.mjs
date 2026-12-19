@@ -67,4 +67,20 @@ export function formatBeatAmount(value) {
     : beats.toFixed(1);
 }
 
+export function unverifiedVocalExitTrackIds(plan) {
+  const ids = new Set();
+  const moments = Array.isArray(plan?.moments) ? plan.moments : [];
+  for (let index = 0; index < moments.length - 1; index += 1) {
+    const moment = moments[index];
+    const audit = moment?.transitionOut?.audit;
+    if (String(audit?.status || "") !== "fail") continue;
+    const errors = Array.isArray(audit?.errors) ? audit.errors : [];
+    const hasUnverifiedVocalExit = errors.some((error) =>
+      /vocal\/melodic track exits from (?:active section|the middle of a break|an outro)/i.test(String(error)),
+    );
+    if (hasUnverifiedVocalExit && moment?.trackId != null) ids.add(String(moment.trackId));
+  }
+  return [...ids];
+}
+
 export { MIN_LIVE_TAKEOVER_BEATS };
