@@ -5071,6 +5071,15 @@ function setAiDjEnabled(enabled) {
       toast("Add tracks to this crate", "A manual AI DJ set needs at least two tracks in the selected crate.", "error");
       return;
     }
+    const currentBrief = parseSetRequest();
+    const existingIds = planTrackIds();
+    const sameOrder = existingIds.length === orderedIds.length
+      && existingIds.every((id, index) => id === orderedIds[index]);
+    const sameBrief = state.setPlan?.parsed?.request === currentBrief.request;
+    if (sameOrder && sameBrief) {
+      void startAutoPlay();
+      return;
+    }
     void rebuildEditedSet(orderedIds, `AI DJ takeover · ${crateName}`, { useCurrentBrief: true });
     return;
   }
