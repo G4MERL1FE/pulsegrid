@@ -4317,3 +4317,29 @@ body.layout-resizing * {
   font-weight: 800;
   line-height: 1.4;
 }
+
+/* Safe multi-track library removal controls. */
+.track-table th.index-col { width: 62px; min-width: 62px; text-align: center; }
+.track-table td.track-index { width: 62px; min-width: 62px; white-space: nowrap; padding-left: 5px; }
+.track-index input,
+.index-col input {
+  width: 14px;
+  height: 14px;
+  margin: 0 4px 0 0;
+  accent-color: var(--acid);
+  vertical-align: middle;
+  cursor: pointer;
+}
+.index-col input { margin-right: 3px; }
+.bulk-remove-button {
+  min-width: 112px !important;
+  border-color: rgba(255, 104, 117, 0.55) !important;
+  color: #ffd3d7 !important;
+  background: rgba(255, 104, 117, 0.08) !important;
+}
+.bulk-remove-button:hover:not(:disabled) {
+  border-color: #ff7582 !important;
+  color: #ffffff !important;
+  background: rgba(255, 104, 117, 0.18) !important;
+}
+.bulk-remove-button:disabled { opacity: 0.42; }
