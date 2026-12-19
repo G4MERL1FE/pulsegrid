@@ -1908,7 +1908,7 @@ function bindLibraryControls() {
     updateBulkRemovalControl();
   });
   $("#selectVisibleTracks")?.addEventListener("change", (event) => {
-    const visibleIds = $("#trackRows tr[data-track-id]").map((row) => row.dataset.trackId);
+    const visibleIds = $$("#trackRows tr[data-track-id]").map((row) => row.dataset.trackId);
     visibleIds.forEach((id) => event.target.checked ? state.selectedTrackIds.add(id) : state.selectedTrackIds.delete(id));
     renderLibrary();
   });
@@ -2092,23 +2092,23 @@ function updateBulkRemovalControl(visibleTracks = null) {
   }
   const selectAll = $("#selectVisibleTracks");
   if (selectAll) {
-    const ids = (visibleTracks || $("#trackRows tr[data-track-id]").map((row) => ({ id: row.dataset.trackId }))).map((track) => track.id);
+    const ids = (visibleTracks || $$("#trackRows tr[data-track-id]").map((row) => ({ id: row.dataset.trackId }))).map((track) => track.id);
     const selected = ids.filter((id) => state.selectedTrackIds.has(id)).length;
     selectAll.checked = ids.length > 0 && selected === ids.length;
     selectAll.indeterminate = selected > 0 && selected < ids.length;
     selectAll.disabled = ids.length === 0 || state.libraryRemovalBusy;
   }
-  $("#trackRows input[data-track-select]").forEach((checkbox) => {
+  $$("#trackRows input[data-track-select]").forEach((checkbox) => {
     checkbox.disabled = state.libraryRemovalBusy;
   });
-  $("#trackRows button[data-remove-track]").forEach((action) => {
+  $$("#trackRows button[data-remove-track]").forEach((action) => {
     const trackId = action.closest("tr[data-track-id]")?.dataset.trackId;
     action.disabled = state.libraryRemovalBusy || activePlaybackUsesTrack(trackId);
     action.title = activePlaybackUsesTrack(trackId)
       ? "This track is in the active set or on a deck. Take manual control before removing it."
       : "Remove from PHASESHIFT library";
   });
-  $("#trackRows button[data-remove-from-crate]").forEach((action) => {
+  $$("#trackRows button[data-remove-from-crate]").forEach((action) => {
     action.disabled = state.libraryRemovalBusy;
   });
 }
