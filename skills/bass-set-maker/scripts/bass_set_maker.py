@@ -932,9 +932,12 @@ def has_intro_space(track: dict[str, Any], duration_sec: float) -> bool:
 def cue_confidence(track: dict[str, Any]) -> float:
     value = track.get("cue_points", {}).get("confidence", 0.0)
     try:
-        return float(value)
+        confidence = float(value)
     except (TypeError, ValueError):
         return 0.0
+    if not math.isfinite(confidence):
+        return 0.0
+    return max(0.0, min(1.0, confidence))
 
 
 def reliable_drop(track: dict[str, Any], min_confidence: float = MIN_RELIABLE_CUE_CONFIDENCE) -> bool:
