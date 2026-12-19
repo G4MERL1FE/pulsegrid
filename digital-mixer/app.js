@@ -3398,7 +3398,7 @@ async function createSetPlan() {
     renderSetCreationReadiness();
     openCreateWorkspace(false);
     const reviewCount = Number(payload.audit?.summary?.review || 0) + Number(payload.audit?.summary?.fail || 0);
-    toast("Cue-moment set created", `${state.setPlan.moments.length} moments · ${formatClock(state.setPlan.estimatedDurationSec)}${reviewCount ? ` · ${reviewCount} transitions need audition` : " · audit passed"}`);
+    toast("Cue-moment set created", `${state.setPlan.moments.length} moments · ${formatClock(state.setPlan.estimatedDurationSec)}${reviewCount ? ` · ${reviewCount} transition notes` : " · audit passed"}`);
   } catch (error) {
     if (requestId !== state.setEdit.requestId) return;
     console.error(error);
@@ -4090,7 +4090,7 @@ function transitionSafetyLabel(plan, index) {
   if (transitionNeedsListening(plan, index)) {
     return transitionHasCurrentListeningApproval(plan, index)
       ? { label: "LISTENED OK", safe: true }
-      : { label: "REVIEW · LISTEN REQUIRED", safe: false };
+      : { label: "AI DJ READY · REVIEW OPTIONAL", safe: true };
   }
   return { label: "SAFE", safe: true };
 }
@@ -4125,9 +4125,15 @@ function renderSetlist() {
     && transitionNeedsListening(plan, index)
     && transitionHasCurrentListeningApproval(plan, index)
   )).length;
+  const advisoryCount = plan.moments.filter((moment, index, moments) => (
+    index < moments.length - 1
+    && transitionNeedsListening(plan, index)
+    && !transitionHasCurrentListeningApproval(plan, index)
+    && String(moment.transitionOut?.audit?.status || "") !== "fail"
+  )).length;
   if (summary) summary.textContent = state.setEdit.busy
     ? "REPLANNING ORDER · TRANSITIONS · CUE 5/8…"
-    : `${plan.moments.length} MOMENTS · ${formatClock(plan.estimatedDurationSec)} · ${reviewCount ? `${reviewCount} REVIEW` : listenedCount ? `${listenedCount} LISTENED · READY` : "AUDIT PASS"}`;
+    : `${plan.moments.length} MOMENTS · ${formatClock(plan.estimatedDurationSec)} · ${reviewCount ? `${reviewCount} BLOCKED` : advisoryCount ? `${advisoryCount} ADVISORY · AI DJ READY` : listenedCount ? `${listenedCount} LISTENED · READY` : "AUDIT PASS"}`;
   if (auto) auto.disabled = state.setEdit.busy;
   if (clear) clear.disabled = state.setEdit.busy;
   root.innerHTML = plan.moments.map((moment, index) => {
@@ -4368,8 +4374,8 @@ function validateAutoTransition(plan, index) {
   } else if (auditStatus === "fail" && !takeoverListeningAllowed) {
     const guidance = String(moment.transitionOut?.audit?.recommended_action || "").trim();
     issues.push(`${route}: ${moment.title} Cue 8 → ${nextMoment.title} Cue 5 failed transition audit. ${guidance || "Adjust this pair or replace a track."}`);
-  } else if (transitionNeedsListening(plan, index) && !transitionHasCurrentListeningApproval(plan, index)) {
-    issues.push(`${route}: load CHECK A8→B5, audition it, then confirm LISTENED OK.`);
+  } else if (auditStatus === "fail" && takeoverListeningAllowed && !transitionHasCurrentListeningApproval(plan, index)) {
+    issues.push(`${route}: audition this flagged transition, then confirm LISTENED OK.`);
   }
   return issues;
 }
