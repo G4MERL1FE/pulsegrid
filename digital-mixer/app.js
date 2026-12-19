@@ -42,6 +42,7 @@ const state = {
   crates: {},
   selectedList: "all",
   selectedTrackId: null,
+  selectedTrackIds: new Set(),
   sortMode: "bpm",
   masterDeck: "A",
   crossfaderCurve: "smooth",
@@ -1895,6 +1896,22 @@ function bindLibraryControls() {
   }
 
   $("#librarySearch")?.addEventListener("input", renderLibrary);
+  $("#trackRows")?.addEventListener("change", (event) => {
+    const checkbox = event.target.closest("input[data-track-select]");
+    if (!checkbox) return;
+    const row = checkbox.closest("tr[data-track-id]");
+    const id = row?.dataset.trackId;
+    if (!id) return;
+    if (checkbox.checked) state.selectedTrackIds.add(id);
+    else state.selectedTrackIds.delete(id);
+    updateBulkRemovalControl();
+  });
+  $("#selectVisibleTracks")?.addEventListener("change", (event) => {
+    const visibleIds = $("#trackRows tr[data-track-id]").map((row) => row.dataset.trackId);
+    visibleIds.forEach((id) => event.target.checked ? state.selectedTrackIds.add(id) : state.selectedTrackIds.delete(id));
+    renderLibrary();
+  });
+  $("#removeSelectedButton")?.addEventListener("click", () => { void removeSelectedTracksFromLibrary(); });
   $("#analyzeAllButton")?.addEventListener("click", () => {
     const pending = state.tracks.filter((track) => !track.analyzed && !track.analyzing);
     if (!pending.length) {
@@ -1934,6 +1951,7 @@ function bindLibraryControls() {
   });
 
   $("#trackRows")?.addEventListener("click", (event) => {
+    if (event.target.closest("input[data-track-select]")) { event.stopPropagation(); return; }
     const row = event.target.closest("tr[data-track-id]");
     if (!row) return;
     const track = state.tracks.find((item) => item.id === row.dataset.trackId);
@@ -2036,6 +2054,103 @@ function bindLibraryControls() {
   });
 }
 
+function updateBulkRemovalControl(visibleTracks = null) {
+  const button = $("#removeSelectedButton");
+  const count = state.selectedTrackIds.size;
+  if (button) {
+    button.textContent = count ? "REMOVE SELECTED (" + count + ")" : "REMOVE SELECTED";
+    button.disabled = count === 0 || state.setAuto.active || state.setEdit.busy;
+  }
+  const selectAll = $("#selectVisibleTracks");
+  if (selectAll) {
+    const ids = (visibleTracks || $("#trackRows tr[data-track-id]").map((row) => ({ id: row.dataset.trackId }))).map((track) => track.id);
+    const selected = ids.filter((id) => state.selectedTrackIds.has(id)).length;
+    selectAll.checked = ids.length > 0 && selected === ids.length;
+    selectAll.indeterminate = selected > 0 && selected < ids.length;
+    selectAll.disabled = ids.length === 0;
+  }
+}
+
+async function removeSelectedTracksFromLibrary() {
+  const selected = state.tracks.filter((track) => state.selectedTrackIds.has(track.id));
+  if (!selected.length) return;
+  if (state.setAuto.active) {
+    toast("Set is live", "Take manual control before removing library tracks.", "error");
+    return;
+  }
+  if (state.setEdit.busy) {
+    toast("Set is being updated", "Wait for the current tracklist change to finish.", "error");
+    return;
+  }
+  const preview = selected.slice(0, 5).map((track) => track.artist + " — " + track.title).join("\n");
+  const more = selected.length > 5 ? "\n… and " + (selected.length - 5) + " more" : "";
+  const confirmed = window.confirm(
+    "Remove " + selected.length + " selected track" + (selected.length === 1 ? "" : "s") + " from the PHASESHIFT library?\n\n"
+    + preview + more + "\n\nPHASESHIFT copies and library entries will be removed. Original music files stay untouched. Tracks loaded on either deck will be unloaded after removal.",
+  );
+  if (!confirmed) return;
+
+  if (state.transitionCheck.index >= 0) cancelTransitionCheck();
+  const removingIds = new Set(selected.map((track) => track.id));
+  const plannedIds = planTrackIds(state.setPlan);
+  if (plannedIds.some((id) => removingIds.has(id))) {
+    const remainingIds = plannedIds.filter((id) => !removingIds.has(id));
+    if (remainingIds.length) {
+      const rebuilt = await rebuildEditedSet(remainingIds, "Removed selected tracks");
+      if (!rebuilt) {
+        toast("Tracks kept in library", "The current set could not be rebuilt safely, so nothing was removed.", "error");
+        return;
+      }
+    } else {
+      clearSetTracklist({ silent: true });
+    }
+  }
+
+  const removed = [];
+  let failed = null;
+  for (const track of selected) {
+    try {
+      const response = await fetch("/api/library/" + encodeURIComponent(track.id), { method: "DELETE" });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok) throw new Error(payload.error || "Library removal returned " + response.status);
+      removed.push(track);
+    } catch (error) {
+      failed = { track, error };
+      break;
+    }
+  }
+
+  const removedIds = new Set(removed.map((track) => track.id));
+  for (const track of removed) {
+    for (const deck of Object.values(state.decks)) {
+      if (deck.track?.id === track.id) deck.clearTrack({ silent: true });
+    }
+    state.analysisQueue = state.analysisQueue.filter((id) => id !== track.id);
+    state.tracks = state.tracks.filter((item) => item.id !== track.id);
+    for (const ids of Object.values(state.crates)) {
+      const index = ids.indexOf(track.id);
+      if (index >= 0) ids.splice(index, 1);
+    }
+    delete state.persistedTrackMeta[track.id];
+    if (track.url?.startsWith("blob:")) URL.revokeObjectURL(track.url);
+  }
+  state.selectedTrackIds = new Set([...state.selectedTrackIds].filter((id) => !removedIds.has(id)));
+  if (state.selectedTrackId && removedIds.has(state.selectedTrackId)) {
+    state.selectedTrackId = state.tracks[0]?.id || null;
+  }
+  savePersistentState();
+  renderCustomCrates();
+  renderLibrary();
+  renderSetlist();
+  renderSetCreationReadiness();
+
+  if (failed) {
+    toast("Some tracks could not be removed", removed.length + " removed; " + (selected.length - removed.length) + " kept. " + (failed.error?.message || String(failed.error)), "error");
+  } else {
+    toast("Selected tracks removed", removed.length + " tracks removed from the library, decks, crates and set.");
+  }
+}
+
 function renderLibrary() {
   const search = $("#librarySearch")?.value.trim().toLowerCase() || "";
   const selectedList = state.selectedList;
@@ -2079,6 +2194,7 @@ function renderLibrary() {
   const body = $("#trackRows");
   if (!body) return;
   body.innerHTML = tracks.map((track, index) => trackRowHtml(track, index)).join("");
+  updateBulkRemovalControl(tracks);
   $("#emptyLibrary").hidden = tracks.length > 0;
   $("#trackCount").textContent = String(state.tracks.length);
 
@@ -2104,7 +2220,7 @@ function trackRowHtml(track, index) {
   const rating = [1, 2, 3, 4, 5].map((value) => `<button class="${value <= (track.rating || 0) ? "on" : ""}" data-rating="${value}" title="Rate ${value} stars">★</button>`).join("");
   return `
     <tr data-track-id="${escapeHtml(track.id)}" draggable="true" class="${track.id === state.selectedTrackId ? "selected" : ""}">
-      <td class="track-index">${String(index + 1).padStart(2, "0")}</td>
+      <td class="track-index"><input type="checkbox" data-track-select aria-label="Select ${escapeHtml(track.title)}" ${state.selectedTrackIds.has(track.id) ? "checked" : ""}><span>${String(index + 1).padStart(2, "0")}</span></td>
       <td>
         <div class="track-cell">
           <div class="mini-art" style="--art-color:${escapeHtml(track.color || "#ff6b35")}">${titleInitial}</div>
