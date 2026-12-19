@@ -1912,7 +1912,10 @@ function bindLibraryControls() {
     visibleIds.forEach((id) => event.target.checked ? state.selectedTrackIds.add(id) : state.selectedTrackIds.delete(id));
     renderLibrary();
   });
-  $("#removeSelectedButton")?.addEventListener("click", () => { void removeSelectedTracksFromLibrary(); });
+  $("#removeSelectedButton")?.addEventListener("click", () => {
+    if (state.selectedList.startsWith("crate:")) removeSelectedTracksFromCurrentCrate();
+    else void removeSelectedTracksFromLibrary();
+  });
   $("#analyzeAllButton")?.addEventListener("click", () => {
     const pending = state.tracks.filter((track) => !track.analyzed && !track.analyzing);
     if (!pending.length) {
@@ -1957,6 +1960,14 @@ function bindLibraryControls() {
     if (!row) return;
     const track = state.tracks.find((item) => item.id === row.dataset.trackId);
     if (!track) return;
+    const removeFromCrateButton = event.target.closest("button[data-remove-from-crate]");
+    if (removeFromCrateButton) {
+      event.preventDefault();
+      event.stopPropagation();
+      removeTrackFromCurrentCrate(track);
+      return;
+    }
+
     const removeButton = event.target.closest("button[data-remove-track]");
     if (removeButton) {
       event.preventDefault();
@@ -2055,12 +2066,29 @@ function bindLibraryControls() {
   });
 }
 
+function activePlaybackUsesTrack(trackId) {
+  if (!state.setAuto.active) return false;
+  return planTrackIds(state.setPlan).includes(trackId)
+    || Object.values(state.decks).some((deck) => deck.track?.id === trackId);
+}
+
 function updateBulkRemovalControl(visibleTracks = null) {
   const button = $("#removeSelectedButton");
-  const count = state.selectedTrackIds.size;
+  const isCrateView = state.selectedList.startsWith("crate:");
+  const crateName = isCrateView ? state.selectedList.slice(6) : "";
+  const crateIds = new Set(isCrateView ? state.crates[crateName] || [] : []);
+  const selectedIds = [...state.selectedTrackIds].filter((id) => !isCrateView || crateIds.has(id));
+  const count = selectedIds.length;
+  const activePlaybackConflict = selectedIds.some((id) => activePlaybackUsesTrack(id));
+  const label = isCrateView ? "REMOVE FROM CRATE" : "REMOVE FROM LIBRARY";
   if (button) {
-    button.textContent = count ? "REMOVE SELECTED (" + count + ")" : "REMOVE SELECTED";
-    button.disabled = count === 0 || state.setAuto.active || state.setEdit.busy || state.libraryRemovalBusy;
+    button.textContent = label + (count ? " (" + count + ")" : "");
+    button.disabled = count === 0 || activePlaybackConflict || state.setEdit.busy || state.libraryRemovalBusy;
+    button.title = isCrateView
+      ? "Remove selected tracks from this crate only; keep them in the library."
+      : activePlaybackConflict
+        ? "Tracks in the active set or on either deck must be removed after taking manual control."
+        : "Remove selected tracks from the PHASESHIFT library.";
   }
   const selectAll = $("#selectVisibleTracks");
   if (selectAll) {
@@ -2073,18 +2101,63 @@ function updateBulkRemovalControl(visibleTracks = null) {
   $("#trackRows input[data-track-select]").forEach((checkbox) => {
     checkbox.disabled = state.libraryRemovalBusy;
   });
+  $("#trackRows button[data-remove-track], #trackRows button[data-remove-from-crate]").forEach((action) => {
+    action.disabled = state.libraryRemovalBusy;
+  });
+}
+
+function removeTrackFromCurrentCrate(track) {
+  if (state.libraryRemovalBusy || !track || !state.selectedList.startsWith("crate:")) return;
+  const name = state.selectedList.slice(6);
+  const ids = state.crates[name];
+  if (!Array.isArray(ids) || !ids.includes(track.id)) return;
+  const label = track.artist + " — " + track.title;
+  if (!window.confirm(
+    "Remove this track from the crate \"" + name + "\"?\n\n" + label
+    + "\n\nThe track stays in your PHASESHIFT library and remains in any current set.",
+  )) return;
+  state.crates[name] = ids.filter((id) => id !== track.id);
+  state.selectedTrackIds.delete(track.id);
+  savePersistentState();
+  renderCustomCrates();
+  renderLibrary();
+  toast("Track removed from crate", track.title + " stays in your library.");
+}
+
+function removeSelectedTracksFromCurrentCrate() {
+  if (state.libraryRemovalBusy || !state.selectedList.startsWith("crate:")) return;
+  const name = state.selectedList.slice(6);
+  const ids = state.crates[name];
+  if (!Array.isArray(ids)) return;
+  const selectedIds = new Set([...state.selectedTrackIds].filter((id) => ids.includes(id)));
+  if (!selectedIds.size) return;
+  const selected = state.tracks.filter((track) => selectedIds.has(track.id));
+  const preview = selected.slice(0, 5).map((track) => track.artist + " — " + track.title).join("\n");
+  const more = selected.length > 5 ? "\n… and " + (selected.length - 5) + " more" : "";
+  if (!window.confirm(
+    "Remove " + selected.length + " selected track" + (selected.length === 1 ? "" : "s")
+    + " from the crate \"" + name + "\"?\n\n" + preview + more
+    + "\n\nThe tracks stay in your PHASESHIFT library and current set.",
+  )) return;
+  state.crates[name] = ids.filter((id) => !selectedIds.has(id));
+  selectedIds.forEach((id) => state.selectedTrackIds.delete(id));
+  savePersistentState();
+  renderCustomCrates();
+  renderLibrary();
+  toast("Tracks removed from crate", selected.length + " tracks stay in your library.");
 }
 
 async function removeSelectedTracksFromLibrary() {
   if (state.libraryRemovalBusy) return;
   const selected = state.tracks.filter((track) => state.selectedTrackIds.has(track.id));
   if (!selected.length) return;
-  if (state.setAuto.active) {
-    toast("Set is live", "Take manual control before removing library tracks.", "error");
+  if (state.setEdit.busy) {
+    toast("Set is being updated", "Wait for the current tracklist change to finish.");
     return;
   }
-  if (state.setEdit.busy) {
-    toast("Set is being updated", "Wait for the current tracklist change to finish.", "error");
+  const activeConflict = selected.find((track) => activePlaybackUsesTrack(track.id));
+  if (activeConflict) {
+    toast("Track is in the active set", activeConflict.title + " is part of the active set or loaded on a deck. Take manual control before removing it.", "error");
     return;
   }
   const preview = selected.slice(0, 5).map((track) => track.artist + " — " + track.title).join("\n");
@@ -2267,7 +2340,7 @@ function trackRowHtml(track, index) {
       <td>${formatClock(track.duration || 0)}</td>
       <td><div class="rating-stars">${rating}</div></td>
       <td><div class="load-buttons"><button data-load-deck="A" title="Load to Deck A">A</button><button data-load-deck="B" title="Load to Deck B">B</button><button class="ai-analysis-button" data-ai-analyse title="${track.aiAnalysis ? "Re-run" : "Run"} CPU AI analysis" ${track.aiAnalyzing ? "disabled" : ""}>${track.aiAnalyzing ? "…" : track.aiAnalysis ? "AI ✓" : "AI"}</button></div></td>
-      <td><button class="remove-track-button" data-remove-track title="Remove from PHASESHIFT library" aria-label="Remove ${escapeHtml(track.title)} from library">×</button></td>
+      <td><div class="track-removal-actions">${state.selectedList.startsWith("crate:") ? `<button class="remove-from-crate-button" data-remove-from-crate title="Remove from this crate only; keep in library" aria-label="Remove ${escapeHtml(track.title)} from this crate">−</button>` : ""}<button class="remove-track-button" data-remove-track title="Remove from PHASESHIFT library" aria-label="Remove ${escapeHtml(track.title)} from library">×</button></div></td>
     </tr>`;
 }
 

@@ -8,7 +8,7 @@
       content="PHASESHIFT — a local-first Windows DJ workstation with dual decks, live mixing and intelligent set planning."
     />
     <title>PHASESHIFT // DJ Workstation</title>
-    <link rel="stylesheet" href="./styles.css?v=27" />
+    <link rel="stylesheet" href="./styles.css?v=28" />
   </head>
   <body>
     <div class="boot-screen" id="bootScreen" aria-hidden="true">
@@ -534,7 +534,7 @@
             </label>
             <div class="browser-actions">
               <button id="analyzeAllButton">ANALYZE ALL</button>
-              <button id="removeSelectedButton" class="bulk-remove-button" disabled>REMOVE SELECTED</button>
+              <button id="removeSelectedButton" class="bulk-remove-button" disabled>REMOVE FROM LIBRARY</button>
               <button id="sortButton">SORT: BPM</button>
               <label class="mini-upload"><input id="miniFileInput" type="file" accept="audio/*" multiple hidden />＋ ADD TRACKS</label>
               <label class="mini-upload folder-upload"><input id="folderFileInput" type="file" accept="audio/*" webkitdirectory directory multiple hidden />＋ ADD FOLDER</label>
@@ -553,7 +553,7 @@
                   <th>TIME</th>
                   <th>RATING</th>
                   <th class="load-col">LOAD</th>
-                  <th class="remove-col">REMOVE</th>
+                  <th class="remove-col">ACTIONS</th>
                 </tr>
               </thead>
               <tbody id="trackRows"></tbody>
@@ -690,6 +690,6 @@
 
     <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-    <script src="./app.js?v=28" type="module"></script>
+    <script src="./app.js?v=29" type="module"></script>
   </body>
 </html>

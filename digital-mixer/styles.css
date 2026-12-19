@@ -4343,3 +4343,30 @@ body.layout-resizing * {
   background: rgba(255, 104, 117, 0.18) !important;
 }
 .bulk-remove-button:disabled { opacity: 0.42; }
+
+
+/* Keep crate removal visually distinct from deleting a library copy. */
+.track-removal-actions { display: flex; justify-content: center; gap: 4px; }
+.remove-from-crate-button {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  border: 1px solid rgba(148, 255, 127, 0.35);
+  border-radius: 3px;
+  background: rgba(148, 255, 127, 0.06);
+  color: #b4ff9d;
+  font-family: var(--font-display);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.remove-from-crate-button:hover,
+.remove-from-crate-button:focus-visible {
+  border-color: rgba(148, 255, 127, 0.8);
+  background: rgba(148, 255, 127, 0.14);
+  color: #ffffff;
+  outline: none;
+}
+.remove-from-crate-button:disabled,
+.remove-track-button:disabled { opacity: 0.42; cursor: not-allowed; }
