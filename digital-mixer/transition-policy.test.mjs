@@ -7,6 +7,7 @@ import {
   formatBeatAmount,
   normalizeLiveTakeoverAudit,
   transitionDurationProfile,
+  unverifiedVocalExitTrackIds,
 } from "./transition-policy.mjs";
 
 const tailAudit = {
@@ -91,4 +92,41 @@ test("normalizes only an eligible browser takeover from fail to review", () => {
   assert.equal(normalized.live_takeover.effective_beats, 23.55);
   const untouched = normalizeLiveTakeoverAudit({ type: "echo_reset", audit: tailAudit, profile });
   assert.equal(untouched, tailAudit);
+});
+
+test("finds only outgoing tracks with failed unverified vocal exits", () => {
+  const plan = {
+    moments: [
+      {
+        trackId: "age-of-love",
+        transitionOut: {
+          audit: {
+            status: "fail",
+            errors: ["04 A -> B: vocal/melodic track exits from the middle of a break."],
+          },
+        },
+      },
+      {
+        trackId: "replacement",
+        transitionOut: {
+          audit: {
+            status: "review",
+            errors: ["vocal/melodic track exits from an outro."],
+          },
+        },
+      },
+      {
+        trackId: "other",
+        transitionOut: {
+          audit: {
+            status: "fail",
+            errors: ["distant key; use an echo reset."],
+          },
+        },
+      },
+      { trackId: "final" },
+    ],
+  };
+  assert.deepEqual(unverifiedVocalExitTrackIds(plan), ["age-of-love"]);
+  assert.deepEqual(unverifiedVocalExitTrackIds({ moments: [{ trackId: "solo" }] }), []);
 });
