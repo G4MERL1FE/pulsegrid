@@ -18,6 +18,7 @@ DEFAULT_SR = 44100
 DEFAULT_DURATION_TOLERANCE_MINUTES = 5.0
 MIN_RELIABLE_CUE_CONFIDENCE = 0.62
 MIN_HIGH_RISK_CUE_CONFIDENCE = 0.72
+CUE_CONFIDENCE_RANKING_WEIGHT = 0.15
 AUDIO_EXTS = {".wav", ".aif", ".aiff", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus"}
 HIGH_RISK_TRANSITION_TYPES = {
     "double_drop",
@@ -1336,15 +1337,17 @@ def plan(args: argparse.Namespace) -> None:
 
             def score(cand: dict[str, Any]) -> float:
                 energy_fit = max(0.0, 1.0 - abs(float(cand["energy_overall"]) - target) / 6.0)
+                confidence_fit = max(0.0, min(1.0, cue_confidence(cand)))
                 style_bonus = 0.0
                 if target >= 7.5 and cand.get("style_hint") == "heavy":
                     style_bonus = 0.10
                 if target < 6.2 and cand.get("style_hint") == "melodic":
                     style_bonus = 0.10
                 return (
-                    0.35 * bpm_score(float(prev["bpm"]), float(cand["bpm"]))
-                    + 0.25 * key_score(prev.get("camelot", ""), cand.get("camelot", ""))
-                    + 0.30 * energy_fit
+                    0.30 * bpm_score(float(prev["bpm"]), float(cand["bpm"]))
+                    + 0.20 * key_score(prev.get("camelot", ""), cand.get("camelot", ""))
+                    + 0.25 * energy_fit
+                    + CUE_CONFIDENCE_RANKING_WEIGHT * confidence_fit
                     + style_bonus
                 )
 
