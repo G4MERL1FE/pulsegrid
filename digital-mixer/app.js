@@ -3097,6 +3097,31 @@ function replaceSetMoment(index, trackId) {
   rebuildEditedSet(ids, `Replaced track ${String(index + 1).padStart(2, "0")} with ${replacement.title}`);
 }
 
+function preserveUnchangedTransitionApprovals(previousPlan, nextPlan) {
+  if (!previousPlan?.moments?.length || !nextPlan?.moments?.length) return;
+  const approvals = new Map();
+  previousPlan.moments.forEach((moment, index) => {
+    if (!moment.transitionOut || !transitionHasCurrentListeningApproval(previousPlan, index)) return;
+    const signature = transitionCueSignature(previousPlan, index);
+    if (!signature) return;
+    approvals.set(signature, {
+      manualVocalOk: moment.transitionOut.manualVocalOkSignature === signature,
+    });
+  });
+  nextPlan.moments.forEach((moment, index) => {
+    if (!moment.transitionOut) return;
+    const signature = transitionCueSignature(nextPlan, index);
+    const approval = signature ? approvals.get(signature) : null;
+    if (!approval) return;
+    moment.transitionOut.manualListenedSignature = signature;
+    if (approval.manualVocalOk) moment.transitionOut.manualVocalOkSignature = signature;
+    if (moment.transitionOut.audit) {
+      moment.transitionOut.audit.manual_listened_ok = true;
+      if (approval.manualVocalOk) moment.transitionOut.audit.manual_vocal_ok = true;
+    }
+  });
+}
+
 async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
   if (state.setAuto.active || state.setEdit.busy || !trackIds.length) return false;
   const tracks = trackIds.map((id) => state.tracks.find((track) => track.id === id)).filter(Boolean);
@@ -3164,7 +3189,9 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
     cancelPlanTransitionAudits(basePlan);
     invalidateSmartCueOverridesForAdjacency(oldIds, rawPlanTrackIds(payload.plan));
     state.setAudit = payload.audit;
-    state.setPlan = buildCueMomentPlan(payload.plan, payload.audit, parsed);
+    const rebuiltPlan = buildCueMomentPlan(payload.plan, payload.audit, parsed);
+    preserveUnchangedTransitionApprovals(basePlan, rebuiltPlan);
+    state.setPlan = rebuiltPlan;
     rebuiltForAiDj = true;
     resetSetAutoState("IDLE");
     const reviewCount = Number(payload.audit?.summary?.review || 0) + Number(payload.audit?.summary?.fail || 0);
