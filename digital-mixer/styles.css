@@ -4262,3 +4262,58 @@ body.layout-resizing * {
 @media (max-height: 800px) {
   .setlist-panel { grid-template-rows: 64px 40px minmax(88px, 1fr) auto 30px 48px; }
 }
+
+
+/* Follow-up readability fix from Windows preview testing. */
+.setlist-panel .set-moment {
+  min-height: 88px;
+  padding: 12px 14px;
+  gap: 12px;
+}
+.setlist-panel .moment-copy {
+  min-width: 0;
+}
+.setlist-panel .moment-copy strong {
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+.setlist-panel .moment-copy span {
+  color: #e0e8ec;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.setlist-panel .moment-copy small {
+  color: #d3dde2;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.setlist-panel .moment-side,
+.setlist-panel .moment-deck span {
+  color: #d2dde2;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.toast {
+  min-width: min(320px, calc(100vw - 32px));
+  max-width: 560px;
+  padding: 20px 22px;
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.toast.error {
+  border-color: #ff7582;
+  border-left-color: #ff8290;
+  background: #351017;
+  color: #ffffff;
+}
+.toast strong {
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.4;
+}
