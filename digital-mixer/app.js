@@ -2079,11 +2079,11 @@ function updateBulkRemovalControl(visibleTracks = null) {
   const crateIds = new Set(isCrateView ? state.crates[crateName] || [] : []);
   const selectedIds = [...state.selectedTrackIds].filter((id) => !isCrateView || crateIds.has(id));
   const count = selectedIds.length;
-  const activePlaybackConflict = selectedIds.some((id) => activePlaybackUsesTrack(id));
+  const activePlaybackConflict = !isCrateView && selectedIds.some((id) => activePlaybackUsesTrack(id));
   const label = isCrateView ? "REMOVE FROM CRATE" : "REMOVE FROM LIBRARY";
   if (button) {
     button.textContent = label + (count ? " (" + count + ")" : "");
-    button.disabled = count === 0 || activePlaybackConflict || state.setEdit.busy || state.libraryRemovalBusy;
+    button.disabled = count === 0 || activePlaybackConflict || (!isCrateView && state.setEdit.busy) || state.libraryRemovalBusy;
     button.title = isCrateView
       ? "Remove selected tracks from this crate only; keep them in the library."
       : activePlaybackConflict
@@ -2101,7 +2101,14 @@ function updateBulkRemovalControl(visibleTracks = null) {
   $("#trackRows input[data-track-select]").forEach((checkbox) => {
     checkbox.disabled = state.libraryRemovalBusy;
   });
-  $("#trackRows button[data-remove-track], #trackRows button[data-remove-from-crate]").forEach((action) => {
+  $("#trackRows button[data-remove-track]").forEach((action) => {
+    const trackId = action.closest("tr[data-track-id]")?.dataset.trackId;
+    action.disabled = state.libraryRemovalBusy || activePlaybackUsesTrack(trackId);
+    action.title = activePlaybackUsesTrack(trackId)
+      ? "This track is in the active set or on a deck. Take manual control before removing it."
+      : "Remove from PHASESHIFT library";
+  });
+  $("#trackRows button[data-remove-from-crate]").forEach((action) => {
     action.disabled = state.libraryRemovalBusy;
   });
 }
@@ -3235,13 +3242,13 @@ function clearSetTracklist({ silent = false } = {}) {
 }
 
 async function removeTrackFromLibrary(track) {
-  if (!track || !state.tracks.includes(track)) return;
-  if (state.setAuto.active) {
-    toast("Set is live", "Take manual control before removing a library track.", "error");
-    return;
-  }
+  if (state.libraryRemovalBusy || !track || !state.tracks.includes(track)) return;
   if (state.setEdit.busy) {
     toast("Set is being updated", "Wait for the current tracklist change to finish.", "error");
+    return;
+  }
+  if (activePlaybackUsesTrack(track.id)) {
+    toast("Track is in the active set", track.title + " is part of the active set or loaded on a deck. Take manual control before removing it.", "error");
     return;
   }
   const label = `${track.artist} — ${track.title}`;
