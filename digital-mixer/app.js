@@ -2266,7 +2266,7 @@ async function removeSelectedTracksFromLibrary() {
   }
 }
 
-function renderLibrary() {
+function tracksForSelectedLibraryView() {
   const search = $("#librarySearch")?.value.trim().toLowerCase() || "";
   const selectedList = state.selectedList;
   const masterTrack = state.decks[state.masterDeck]?.track;
@@ -2305,7 +2305,11 @@ function renderLibrary() {
       return (a.bpm || 999) - (b.bpm || 999) || a.title.localeCompare(b.title);
     });
   }
+  return tracks;
+}
 
+function renderLibrary() {
+  const tracks = tracksForSelectedLibraryView();
   const body = $("#trackRows");
   if (!body) return;
   body.innerHTML = tracks.map((track, index) => trackRowHtml(track, index)).join("");
@@ -3550,7 +3554,7 @@ async function createSetPlan({ safetyRetry = false } = {}) {
   }
   const parsed = parseSetRequest();
   if (!safetyRetry) aiDjExcludedTrackIds.clear();
-  const readyTracks = state.tracks.filter((track) => {
+  const readyTracks = tracksForSelectedLibraryView().filter((track) => {
     if (aiDjExcludedTrackIds.has(String(track.id))) return false;
     if (!track.cueReady || !track.bassAnalysis) return false;
     const bpm = Number(track.bpm);
@@ -3607,6 +3611,7 @@ async function createSetPlan({ safetyRetry = false } = {}) {
         targetMinutes: parsed.targetMinutes,
         toleranceMinutes: parsed.toleranceMinutes,
         profile: parsed.profile,
+        preserveOrder: state.selectedList.startsWith("crate:"),
         clientRevision: requestId,
         tracks: readyTracks.map((track) => ({
           id: track.id,
