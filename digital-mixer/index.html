@@ -534,6 +534,7 @@
             </label>
             <div class="browser-actions">
               <button id="analyzeAllButton">ANALYZE ALL</button>
+              <button id="removeSelectedButton" class="bulk-remove-button" disabled>REMOVE SELECTED</button>
               <button id="sortButton">SORT: BPM</button>
               <label class="mini-upload"><input id="miniFileInput" type="file" accept="audio/*" multiple hidden />＋ ADD TRACKS</label>
               <label class="mini-upload folder-upload"><input id="folderFileInput" type="file" accept="audio/*" webkitdirectory directory multiple hidden />＋ ADD FOLDER</label>
@@ -543,7 +544,7 @@
             <table class="track-table">
               <thead>
                 <tr>
-                  <th class="index-col">#</th>
+                  <th class="index-col"><input type="checkbox" id="selectVisibleTracks" title="Select all visible tracks" aria-label="Select all visible tracks"><span>#</span></th>
                   <th>TRACK</th>
                   <th>TAG</th>
                   <th>GENRE</th>
@@ -689,6 +690,6 @@
 
     <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-    <script src="./app.js?v=27" type="module"></script>
+    <script src="./app.js?v=28" type="module"></script>
   </body>
 </html>
