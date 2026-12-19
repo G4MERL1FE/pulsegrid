@@ -43,6 +43,7 @@ const state = {
   selectedList: "all",
   selectedTrackId: null,
   selectedTrackIds: new Set(),
+  libraryRemovalBusy: false,
   sortMode: "bpm",
   masterDeck: "A",
   crossfaderCurve: "smooth",
@@ -2059,7 +2060,7 @@ function updateBulkRemovalControl(visibleTracks = null) {
   const count = state.selectedTrackIds.size;
   if (button) {
     button.textContent = count ? "REMOVE SELECTED (" + count + ")" : "REMOVE SELECTED";
-    button.disabled = count === 0 || state.setAuto.active || state.setEdit.busy;
+    button.disabled = count === 0 || state.setAuto.active || state.setEdit.busy || state.libraryRemovalBusy;
   }
   const selectAll = $("#selectVisibleTracks");
   if (selectAll) {
@@ -2067,11 +2068,15 @@ function updateBulkRemovalControl(visibleTracks = null) {
     const selected = ids.filter((id) => state.selectedTrackIds.has(id)).length;
     selectAll.checked = ids.length > 0 && selected === ids.length;
     selectAll.indeterminate = selected > 0 && selected < ids.length;
-    selectAll.disabled = ids.length === 0;
+    selectAll.disabled = ids.length === 0 || state.libraryRemovalBusy;
   }
+  $("#trackRows input[data-track-select]").forEach((checkbox) => {
+    checkbox.disabled = state.libraryRemovalBusy;
+  });
 }
 
 async function removeSelectedTracksFromLibrary() {
+  if (state.libraryRemovalBusy) return;
   const selected = state.tracks.filter((track) => state.selectedTrackIds.has(track.id));
   if (!selected.length) return;
   if (state.setAuto.active) {
@@ -2090,64 +2095,92 @@ async function removeSelectedTracksFromLibrary() {
   );
   if (!confirmed) return;
 
-  if (state.transitionCheck.index >= 0) cancelTransitionCheck();
+  const originalPlan = state.setPlan;
+  const plannedIds = planTrackIds(originalPlan);
   const removingIds = new Set(selected.map((track) => track.id));
-  const plannedIds = planTrackIds(state.setPlan);
-  if (plannedIds.some((id) => removingIds.has(id))) {
-    const remainingIds = plannedIds.filter((id) => !removingIds.has(id));
-    if (remainingIds.length) {
-      const rebuilt = await rebuildEditedSet(remainingIds, "Removed selected tracks");
-      if (!rebuilt) {
-        toast("Tracks kept in library", "The current set could not be rebuilt safely, so nothing was removed.", "error");
-        return;
-      }
-    } else {
-      clearSetTracklist({ silent: true });
-    }
-  }
-
+  state.libraryRemovalBusy = true;
+  updateBulkRemovalControl();
   const removed = [];
   let failed = null;
-  for (const track of selected) {
-    try {
-      const response = await fetch("/api/library/" + encodeURIComponent(track.id), { method: "DELETE" });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok || !payload.ok) throw new Error(payload.error || "Library removal returned " + response.status);
-      removed.push(track);
-    } catch (error) {
-      failed = { track, error };
-      break;
+  let recoveryFailed = false;
+  try {
+    if (state.transitionCheck.index >= 0) cancelTransitionCheck();
+    if (plannedIds.some((id) => removingIds.has(id))) {
+      const remainingIds = plannedIds.filter((id) => !removingIds.has(id));
+      if (remainingIds.length) {
+        const rebuilt = await rebuildEditedSet(remainingIds, "Removed selected tracks");
+        if (!rebuilt) {
+          toast("Tracks kept in library", "The current set could not be rebuilt safely, so nothing was removed.", "error");
+          return;
+        }
+      } else if (!clearSetTracklist({ silent: true })) {
+        toast("Tracks kept in library", "The current set could not be cleared safely, so nothing was removed.", "error");
+        return;
+      }
     }
-  }
 
-  const removedIds = new Set(removed.map((track) => track.id));
-  for (const track of removed) {
-    for (const deck of Object.values(state.decks)) {
-      if (deck.track?.id === track.id) deck.clearTrack({ silent: true });
+    for (const track of selected) {
+      try {
+        const response = await fetch("/api/library/" + encodeURIComponent(track.id), { method: "DELETE" });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.ok) throw new Error(payload.error || "Library removal returned " + response.status);
+        removed.push(track);
+      } catch (error) {
+        failed = { track, error };
+        break;
+      }
     }
-    state.analysisQueue = state.analysisQueue.filter((id) => id !== track.id);
-    state.tracks = state.tracks.filter((item) => item.id !== track.id);
-    for (const ids of Object.values(state.crates)) {
-      const index = ids.indexOf(track.id);
-      if (index >= 0) ids.splice(index, 1);
-    }
-    delete state.persistedTrackMeta[track.id];
-    if (track.url?.startsWith("blob:")) URL.revokeObjectURL(track.url);
-  }
-  state.selectedTrackIds = new Set([...state.selectedTrackIds].filter((id) => !removedIds.has(id)));
-  if (state.selectedTrackId && removedIds.has(state.selectedTrackId)) {
-    state.selectedTrackId = state.tracks[0]?.id || null;
-  }
-  savePersistentState();
-  renderCustomCrates();
-  renderLibrary();
-  renderSetlist();
-  renderSetCreationReadiness();
 
-  if (failed) {
-    toast("Some tracks could not be removed", removed.length + " removed; " + (selected.length - removed.length) + " kept. " + (failed.error?.message || String(failed.error)), "error");
-  } else {
-    toast("Selected tracks removed", removed.length + " tracks removed from the library, decks, crates and set.");
+    const removedIds = new Set(removed.map((track) => track.id));
+    if (failed) {
+      const retainedPlanIds = plannedIds.filter((id) => !removedIds.has(id));
+      const currentPlanIds = planTrackIds(state.setPlan);
+      const planChanged = retainedPlanIds.length !== currentPlanIds.length
+        || retainedPlanIds.some((id, index) => id !== currentPlanIds[index]);
+      if (retainedPlanIds.length && planChanged) {
+        const restored = await rebuildEditedSet(retainedPlanIds, "Restored tracks kept in the library");
+        if (restored && originalPlan) {
+          preserveUnchangedTransitionApprovals(originalPlan, state.setPlan);
+          renderSetlist();
+        } else {
+          recoveryFailed = true;
+        }
+      }
+    }
+
+    for (const track of removed) {
+      for (const deck of Object.values(state.decks)) {
+        if (deck.track?.id === track.id) deck.clearTrack({ silent: true });
+      }
+      state.analysisQueue = state.analysisQueue.filter((id) => id !== track.id);
+      state.tracks = state.tracks.filter((item) => item.id !== track.id);
+      for (const name of Object.keys(state.crates)) {
+        state.crates[name] = (state.crates[name] || []).filter((id) => id !== track.id);
+      }
+      delete state.persistedTrackMeta[track.id];
+      if (track.url?.startsWith("blob:")) URL.revokeObjectURL(track.url);
+    }
+    state.selectedTrackIds = new Set([...state.selectedTrackIds].filter((id) => !removedIds.has(id)));
+    if (state.selectedTrackId && removedIds.has(state.selectedTrackId)) {
+      state.selectedTrackId = state.tracks[0]?.id || null;
+    }
+    savePersistentState();
+    renderCustomCrates();
+    renderLibrary();
+    renderSetlist();
+    renderSetCreationReadiness();
+
+    if (failed) {
+      let message = removed.length + " removed; " + (selected.length - removed.length) + " kept in the library. ";
+      if (recoveryFailed) message += "The current set could not be restored; check its tracklist before resuming. ";
+      message += failed.error?.message || String(failed.error);
+      toast("Some tracks could not be removed", message, "error");
+    } else {
+      toast("Selected tracks removed", removed.length + " tracks removed from the library, decks, crates and set.");
+    }
+  } finally {
+    state.libraryRemovalBusy = false;
+    updateBulkRemovalControl();
   }
 }
 
