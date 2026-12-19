@@ -2,7 +2,8 @@ import {
   allowsLiveTakeoverListeningConfirmation,
   formatBeatAmount,
   transitionDurationProfile,
-} from "./transition-policy.mjs?v=1";
+  unverifiedVocalExitTrackIds,
+} from "./transition-policy.mjs?v=2";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -34,6 +35,7 @@ const TAG_COLORS = {
 
 let persistentStateSaveQueue = Promise.resolve();
 let persistentStateNeedsMigration = false;
+let aiDjExcludedTrackIds = new Set();
 
 const state = {
   tracks: [],
@@ -3537,7 +3539,7 @@ function renderSetCreationReadiness() {
   }
 }
 
-async function createSetPlan() {
+async function createSetPlan({ safetyRetry = false } = {}) {
   if (state.setEdit.busy) {
     toast("Tracklist is rebuilding", "Wait for the current ordered transition plan to finish.", "error");
     return;
@@ -3547,7 +3549,9 @@ async function createSetPlan() {
     return;
   }
   const parsed = parseSetRequest();
+  if (!safetyRetry) aiDjExcludedTrackIds.clear();
   const readyTracks = state.tracks.filter((track) => {
+    if (aiDjExcludedTrackIds.has(String(track.id))) return false;
     if (!track.cueReady || !track.bassAnalysis) return false;
     const bpm = Number(track.bpm);
     if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || bpm > parsed.maxBpm))) return false;
@@ -3559,6 +3563,15 @@ async function createSetPlan() {
     return true;
   });
   if (!readyTracks.length) {
+    if (safetyRetry && aiDjExcludedTrackIds.size) {
+      const skippedCount = aiDjExcludedTrackIds.size;
+      state.aiDjEnabled = false;
+      const aiButton = $("#aiDjToggle");
+      if (aiButton) { aiButton.classList.remove("enabled"); aiButton.setAttribute("aria-pressed", "false"); aiButton.innerHTML = "<i></i> AI DJ <b>OFF</b>"; }
+      aiDjExcludedTrackIds.clear();
+      toast("No safe replacement tracks", `AI DJ skipped ${skippedCount} track${skippedCount === 1 ? "" : "s"} with unverified vocal exits, but no other analysed tracks match this set brief. The tracks remain in your library. Add more analysed tracks or relax the brief.`, "error");
+      return;
+    }
     const reasons = [parsed.requestedGenres.length ? `genre: ${parsed.requestedGenres.join(", ")}` : "", parsed.minBpm !== null && parsed.minBpm !== undefined ? `BPM ${parsed.minBpmExclusive ? ">" : "≥"} ${parsed.minBpm}${parsed.maxBpm ? `–${parsed.maxBpm}` : ""}` : ""].filter(Boolean).join(" and ");
     toast(reasons ? "No tracks match your request" : "No structure-ready tracks", reasons ? `No analysed tracks match ${reasons}. Add genre tags or analyse suitable tracks; the planner will not substitute slower or different-genre tracks.` : "Analyze songs first, then review low-confidence structure maps.", "error");
     return;
@@ -3627,7 +3640,9 @@ async function createSetPlan() {
     renderSetCreationReadiness();
     openCreateWorkspace(false);
     const reviewCount = Number(payload.audit?.summary?.review || 0) + Number(payload.audit?.summary?.fail || 0);
-    toast("Cue-moment set created", `${state.setPlan.moments.length} moments · ${formatClock(state.setPlan.estimatedDurationSec)}${reviewCount ? ` · ${reviewCount} transition notes` : " · audit passed"}`);
+    const skippedCount = safetyRetry ? aiDjExcludedTrackIds.size : 0;
+    const skippedNote = skippedCount ? ` · ${skippedCount} unsafe cue track${skippedCount === 1 ? "" : "s"} skipped; library unchanged` : "";
+    toast("Cue-moment set created", `${state.setPlan.moments.length} moments · ${formatClock(state.setPlan.estimatedDurationSec)}${reviewCount ? ` · ${reviewCount} transition notes` : " · audit passed"}${skippedNote}`);
   } catch (error) {
     if (requestId !== state.setEdit.requestId) return;
     console.error(error);
@@ -4515,12 +4530,25 @@ async function startAutoPlay() {
   if (!plan?.moments?.length || state.setAuto.active || state.setEdit.busy) return;
   const issues = validateAutoPlayCues(plan);
   if (issues.length) {
+    const unsafeVocalTrackIds = unverifiedVocalExitTrackIds(plan)
+      .filter((trackId) => !aiDjExcludedTrackIds.has(trackId) && state.tracks.some((track) => String(track.id) === trackId));
+    if (unsafeVocalTrackIds.length) {
+      unsafeVocalTrackIds.forEach((trackId) => aiDjExcludedTrackIds.add(trackId));
+      const skippedTitles = unsafeVocalTrackIds
+        .map((trackId) => state.tracks.find((track) => String(track.id) === trackId)?.title || trackId)
+        .slice(0, 3);
+      const more = unsafeVocalTrackIds.length > 3 ? ` and ${unsafeVocalTrackIds.length - 3} more` : "";
+      toast("Rebuilding a safer AI DJ set", `${skippedTitles.join(", ")}${more} will be skipped in this set only; each track stays in your library.`);
+      void createSetPlan({ safetyRetry: true });
+      return;
+    }
     state.aiDjEnabled = false;
     const aiButton = $("#aiDjToggle");
     if (aiButton) { aiButton.classList.remove("enabled"); aiButton.setAttribute("aria-pressed", "false"); aiButton.innerHTML = "<i></i> AI DJ <b>OFF</b>"; }
     toast("AI DJ is not ready", issues[0], "error");
     return;
   }
+  aiDjExcludedTrackIds.clear();
   const first = plan.moments[0];
   const second = plan.moments[1];
   cancelTransitionCheck();
