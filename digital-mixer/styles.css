@@ -4372,14 +4372,28 @@ body.layout-resizing * {
 .remove-track-button:disabled { opacity: 0.42; cursor: not-allowed; }
 
 
-.library-title-actions {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.library-title-actions button#openRecommendationsButton:hover {
-  border-color: rgba(var(--acid-rgb), 0.58);
+.crate-sidebar nav .discover-nav-button {
+  height: 30px;
+  margin: 5px 0 8px;
+  border: 1px solid rgba(var(--acid-rgb), 0.38);
+  background: rgba(var(--acid-rgb), 0.045);
   color: var(--acid);
+}
+.crate-sidebar nav .discover-nav-button:hover {
+  border-color: rgba(var(--acid-rgb), 0.72);
+  background: rgba(var(--acid-rgb), 0.09);
+  color: #e2ff9d;
+}
+.crate-sidebar nav .discover-nav-button b { color: var(--acid); }
+.crate-sidebar nav .discover-icon {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 0;
+  color: var(--acid);
+  font-size: 15px;
+  opacity: 1;
 }
 .recommendation-workspace { z-index: 96; }
 .recommendation-console { width: min(790px, calc(100vw - 44px)); }

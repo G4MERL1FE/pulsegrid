@@ -505,16 +505,16 @@
               <span>LIBRARY</span>
               <strong><b id="trackCount">0</b> TRACKS</strong>
             </div>
-            <div class="library-title-actions">
-              <button id="openRecommendationsButton" type="button" title="Discover tracks outside your library" aria-label="Discover tracks outside your library">✦</button>
-              <button id="newCrateButton" type="button" title="Create a crate from the selected track, then drag tracks into it in the order you want AI DJ to play" aria-label="Create crate">＋</button>
-            </div>
+            <button id="newCrateButton" type="button" title="Create a crate from the selected track, then drag tracks into it in the order you want AI DJ to play" aria-label="Create crate">＋</button>
           </div>
           <nav id="crateNav" aria-label="Playlists and crates">
             <p>COLLECTION</p>
             <button class="active" data-list="all"><i class="nav-icon grid-icon"></i><span>All Tracks</span><b>0</b></button>
             <button data-list="recent"><i class="nav-icon pulse-icon"></i><span>Recently Added</span><b>0</b></button>
             <button data-list="analyzing"><i class="nav-icon scan-icon"></i><span>To Analyze</span><b>0</b></button>
+            <button id="openRecommendationsButton" class="discover-nav-button" type="button" title="Find tracks outside your library" aria-label="Discover tracks outside your library">
+              <i class="nav-icon discover-icon" aria-hidden="true">✦</i><span>Discover Tracks</span><b>NEW</b>
+            </button>
             <p>SMART LISTS</p>
             <button data-list="harmonic"><i class="nav-icon key-icon"></i><span>Harmonic Match</span><b>A/B</b></button>
             <button data-list="peak"><i class="nav-icon bolt-icon"></i><span>Peak Energy</span><b>4★</b></button>
