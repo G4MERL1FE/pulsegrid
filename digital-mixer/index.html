@@ -505,7 +505,10 @@
               <span>LIBRARY</span>
               <strong><b id="trackCount">0</b> TRACKS</strong>
             </div>
-            <button id="newCrateButton" title="Create a crate from the selected track, then drag tracks into it in the order you want AI DJ to play">＋</button>
+            <div class="library-title-actions">
+              <button id="openRecommendationsButton" type="button" title="Discover tracks outside your library" aria-label="Discover tracks outside your library">✦</button>
+              <button id="newCrateButton" type="button" title="Create a crate from the selected track, then drag tracks into it in the order you want AI DJ to play" aria-label="Create crate">＋</button>
+            </div>
           </div>
           <nav id="crateNav" aria-label="Playlists and crates">
             <p>COLLECTION</p>
@@ -667,6 +670,32 @@
           </div>
           <button class="create-set-button" id="createSetButton">ADD MUSIC</button>
         </footer>
+      </div>
+    </section>
+
+    <section class="create-workspace recommendation-workspace" id="recommendationWorkspace" aria-hidden="true">
+      <div class="create-backdrop" data-close-recommendations></div>
+      <div class="create-console recommendation-console" role="dialog" aria-modal="true" aria-labelledby="recommendationTitle">
+        <header>
+          <div>
+            <span>DISCOVER // OUTSIDE YOUR LIBRARY</span>
+            <h2 id="recommendationTitle">TRACK RECOMMENDATIONS</h2>
+          </div>
+          <button class="create-close" data-close-recommendations aria-label="Close track recommendations">×</button>
+        </header>
+        <div class="recommendation-content">
+          <p class="recommendation-intro">Find music related to the genres in your selected library view. PHASESHIFT sends only the genre words you enter after you press FIND TRACKS. Your audio and track list stay on this computer.</p>
+          <label class="recommendation-tag-field">
+            <span>GENRES OR STYLES <small>UP TO 3</small></span>
+            <input id="recommendationTags" type="text" maxlength="160" placeholder="For example: melodic techno, progressive house" autocomplete="off" />
+          </label>
+          <div class="recommendation-actions">
+            <button type="button" id="refreshRecommendationTagsButton">USE GENRES FROM THIS VIEW</button>
+            <button type="button" class="recommendation-submit" id="getRecommendationsButton">FIND TRACKS</button>
+          </div>
+          <p class="recommendation-status" id="recommendationStatus" role="status" aria-live="polite">Choose a genre or use the genres from your selected view.</p>
+          <div class="recommendation-results" id="recommendationResults" aria-live="polite"></div>
+        </div>
       </div>
     </section>
 

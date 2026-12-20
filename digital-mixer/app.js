@@ -1890,6 +1890,13 @@ function preferredRecordingType() {
 
 function bindLibraryControls() {
   $("#topAddTracksButton")?.addEventListener("click", () => $("#fileInput")?.click());
+  $("#openRecommendationsButton")?.addEventListener("click", () => openRecommendationWorkspace(true));
+  $("#refreshRecommendationTagsButton")?.addEventListener("click", fillRecommendationTagsFromView);
+  $("#getRecommendationsButton")?.addEventListener("click", () => { void loadTrackRecommendations(); });
+  $$("[data-close-recommendations]").forEach((button) => button.addEventListener("click", () => openRecommendationWorkspace(false)));
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && $("#recommendationWorkspace")?.classList.contains("open")) openRecommendationWorkspace(false);
+  });
 
   for (const input of [$("#fileInput"), $("#miniFileInput"), $("#folderFileInput")]) {
     input?.addEventListener("change", () => {
@@ -3107,6 +3114,135 @@ function bindSetCreationControls() {
   $("#clearSetButton")?.addEventListener("click", () => {
     clearSetTracklist();
   });
+}
+
+
+function openRecommendationWorkspace(open) {
+  const workspace = $("#recommendationWorkspace");
+  workspace?.classList.toggle("open", open);
+  workspace?.setAttribute("aria-hidden", String(!open));
+  if (open) {
+    fillRecommendationTagsFromView();
+    setTimeout(() => $("#recommendationTags")?.focus(), 80);
+  }
+}
+
+function recommendationGenreTags() {
+  const counts = new Map();
+  for (const track of tracksForSelectedLibraryView()) {
+    const genres = Array.isArray(track.genres) ? track.genres : [];
+    for (const genre of genres) {
+      const tag = String(genre || "").trim();
+      const key = tag.toLocaleLowerCase();
+      if (tag && key.length <= 48) counts.set(key, { tag, count: (counts.get(key)?.count || 0) + 1 });
+    }
+  }
+  return [...counts.values()]
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+    .slice(0, 3)
+    .map((item) => item.tag);
+}
+
+function fillRecommendationTagsFromView() {
+  const input = $("#recommendationTags");
+  const tags = recommendationGenreTags();
+  if (input) input.value = tags.join(", ");
+  const status = $("#recommendationStatus");
+  const results = $("#recommendationResults");
+  if (results) results.replaceChildren();
+  if (status) {
+    status.textContent = tags.length
+      ? "Ready to look for music tagged " + tags.join(", ") + "."
+      : "This view has no saved genre tags yet. Enter up to three genres or styles.";
+  }
+}
+
+function normalizedRecommendationText(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function recommendationTrackKey(track) {
+  return normalizedRecommendationText(track?.artist) + "|" + normalizedRecommendationText(track?.title);
+}
+
+function recommendationTagsFromInput() {
+  const input = $("#recommendationTags");
+  return [...new Set(String(input?.value || "")
+    .split(/[,;\n]+/)
+    .map((tag) => tag.trim())
+    .filter((tag) => tag && tag.length <= 48))]
+    .slice(0, 3);
+}
+
+async function loadTrackRecommendations() {
+  const tags = recommendationTagsFromInput();
+  const status = $("#recommendationStatus");
+  const results = $("#recommendationResults");
+  const button = $("#getRecommendationsButton");
+  if (!tags.length) {
+    if (status) status.textContent = "Enter one to three genres or styles to get recommendations.";
+    $("#recommendationTags")?.focus();
+    return;
+  }
+  if (results) results.replaceChildren();
+  if (status) status.textContent = "Finding tracks outside your library…";
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch("/api/recommendations", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tags }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.ok || !Array.isArray(payload.recommendations)) {
+      throw new Error(payload.error || "Track recommendations are unavailable right now.");
+    }
+    const inLibrary = new Set(state.tracks.map(recommendationTrackKey));
+    const seen = new Set();
+    const suggestions = payload.recommendations.filter((track) => {
+      const key = recommendationTrackKey(track);
+      if (!track.title || !track.artist || inLibrary.has(key) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 24);
+    if (!suggestions.length) {
+      if (status) status.textContent = "No new matches came back for those genres. Try a broader style.";
+      return;
+    }
+    if (status) status.textContent = suggestions.length + " track ideas found outside your library.";
+    for (const track of suggestions) {
+      const card = document.createElement("article");
+      card.className = "recommendation-card";
+      const copy = document.createElement("div");
+      copy.className = "recommendation-card-copy";
+      const title = document.createElement("strong");
+      title.textContent = track.title;
+      const artist = document.createElement("span");
+      artist.textContent = track.artist;
+      copy.append(title, artist);
+      const tagsLine = document.createElement("small");
+      const matchedTags = Array.isArray(track.tags) && track.tags.length ? track.tags.slice(0, 3) : tags;
+      tagsLine.textContent = matchedTags.join(" · ");
+      const link = document.createElement("a");
+      link.href = "https://musicbrainz.org/recording/" + encodeURIComponent(track.mbid);
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "LOOK UP TRACK ↗";
+      link.setAttribute("aria-label", "Look up " + track.title + " by " + track.artist + " on MusicBrainz");
+      card.append(copy, tagsLine, link);
+      results?.append(card);
+    }
+  } catch (error) {
+    if (status) status.textContent = error?.message || "Track recommendations are unavailable right now.";
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 function openCreateWorkspace(open) {

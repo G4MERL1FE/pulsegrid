@@ -707,6 +707,73 @@ function normalizeAnalysisForPlan(item, index) {
   return copy;
 }
 
+
+async function listenBrainzJson(url) {
+  let response;
+  try {
+    response = await fetch(url, {
+      headers: {
+        accept: "application/json",
+        "user-agent": "PHASESHIFT/1.0 (local track discovery)",
+      },
+      signal: AbortSignal.timeout(12000),
+    });
+  } catch {
+    throw httpError(502, "Track recommendations could not be reached. Check your connection and try again.");
+  }
+  if (!response.ok) {
+    throw httpError(502, "The track recommendations service is temporarily unavailable.");
+  }
+  return response.json();
+}
+
+async function discoverTrackRecommendations(req, res) {
+  const body = JSON.parse((await collectBody(req)).toString("utf8") || "{}");
+  const tags = [...new Set((Array.isArray(body.tags) ? body.tags : [])
+    .map((tag) => String(tag || "").trim().slice(0, 48))
+    .filter(Boolean)
+    .map((tag) => tag.toLocaleLowerCase()))].slice(0, 3);
+  if (!tags.length) throw httpError(400, "Enter one to three genres or styles first.");
+
+  const radioUrl = new URL("https://api.listenbrainz.org/1/lb-radio/tags");
+  tags.forEach((tag) => radioUrl.searchParams.append("tag", tag));
+  radioUrl.searchParams.set("operator", "OR");
+  radioUrl.searchParams.set("pop_begin", "0");
+  radioUrl.searchParams.set("pop_end", "100");
+  radioUrl.searchParams.set("count", "40");
+
+  const radio = await listenBrainzJson(radioUrl);
+  const recordings = Array.isArray(radio) ? radio : Array.isArray(radio?.recordings) ? radio.recordings : [];
+  const mbids = [...new Set(recordings
+    .map((recording) => typeof recording === "string" ? recording : recording?.recording_mbid)
+    .filter((mbid) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(mbid || ""))))];
+  if (!mbids.length) {
+    json(res, 200, { ok: true, source: "ListenBrainz", recommendations: [] });
+    return;
+  }
+
+  const metadataUrl = new URL("https://api.listenbrainz.org/1/metadata/recording");
+  metadataUrl.searchParams.set("recording_mbids", mbids.join(","));
+  metadataUrl.searchParams.set("inc", "artist tag");
+  const metadata = await listenBrainzJson(metadataUrl);
+  const recommendations = mbids.map((mbid) => {
+    const item = metadata?.[mbid] || metadata?.payload?.[mbid];
+    const title = String(item?.recording?.name || item?.recording?.title || "").trim();
+    const artist = String(item?.artist?.name || item?.release?.album_artist_name || "").trim();
+    const tagsForTrack = [
+      ...(Array.isArray(item?.tag?.recording) ? item.tag.recording : []),
+      ...(Array.isArray(item?.tag?.artist) ? item.tag.artist : []),
+    ].map((entry) => String(entry?.tag || "").trim()).filter(Boolean);
+    return title && artist ? {
+      mbid,
+      title,
+      artist,
+      tags: [...new Set(tagsForTrack)].slice(0, 5),
+    } : null;
+  }).filter(Boolean);
+  json(res, 200, { ok: true, source: "ListenBrainz", recommendations });
+}
+
 async function createPlan(req, res) {
   const body = JSON.parse((await collectBody(req)).toString("utf8") || "{}");
   if (!Array.isArray(body.tracks) || body.tracks.length < 1) throw new Error("No cue-ready tracks were supplied");
@@ -1064,6 +1131,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/api/analyze") {
       await analyzeTrack(req, res, url);
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/recommendations") {
+      await discoverTrackRecommendations(req, res);
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/plan") {
