@@ -3503,7 +3503,7 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
   const parsed = options.useCurrentBrief ? parseSetRequest() : state.setPlan?.parsed || parseSetRequest();
   const constraintViolations = tracks.filter((track) => {
     const bpm = Number(track.bpm);
-    if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : bpm > parsed.maxBpm))))) return true;
+    if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : bpm > parsed.maxBpm)))))) return true;
     if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => {
       const value = String(tag).toLowerCase();
       const wanted = genre.toLowerCase();
@@ -3538,7 +3538,8 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
         profile: parsed.profile,
         minBpm: parsed.minBpm,
         maxBpm: parsed.maxBpm,
-        minBpmExclusive: parsed.minBpmExclusive,\n        maxBpmExclusive: parsed.maxBpmExclusive,\n        maxBpmExclusive: parsed.maxBpmExclusive,
+        minBpmExclusive: parsed.minBpmExclusive,
+        maxBpmExclusive: parsed.maxBpmExclusive,
         tracks: tracks.map((track) => ({
           id: track.id,
           title: track.title,
@@ -3553,7 +3554,7 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
       const bpm = Number(item.bpm);
       return !Number.isFinite(bpm) || bpm <= 0
         || (parsed.minBpm !== null && parsed.minBpm !== undefined && (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))
-        || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && bpm > parsed.maxBpm);
+        || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : bpm > parsed.maxBpm));
     });
     if (bpmViolations.length) throw new Error("The planner returned tracks outside your requested BPM limit. No set was created.");
     if (requestId !== state.setEdit.requestId || Number(payload.clientRevision) !== requestId || state.setPlan !== basePlan) return false;
@@ -3618,6 +3619,7 @@ function parseSetRequest(text = state.setRequest) {
     minBpm,
     maxBpm,
     minBpmExclusive,
+    maxBpmExclusive,
     profile: festival ? "festival-cue-moments" : "melodic-heavy",
     festival,
     emotionalFinale,
@@ -3697,7 +3699,7 @@ async function createSetPlan({ safetyRetry = false } = {}) {
     if (aiDjExcludedTrackIds.has(String(track.id))) return false;
     if (!track.cueReady || !track.bassAnalysis) return false;
     const bpm = Number(track.bpm);
-    if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || bpm > parsed.maxBpm))) return false;
+    if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : bpm > parsed.maxBpm)))) return false;
     if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => {
       const value = String(tag).toLowerCase();
       const wanted = genre.toLowerCase();
@@ -3750,6 +3752,10 @@ async function createSetPlan({ safetyRetry = false } = {}) {
         targetMinutes: parsed.targetMinutes,
         toleranceMinutes: parsed.toleranceMinutes,
         profile: parsed.profile,
+        minBpm: parsed.minBpm,
+        maxBpm: parsed.maxBpm,
+        minBpmExclusive: parsed.minBpmExclusive,
+        maxBpmExclusive: parsed.maxBpmExclusive,
         preserveOrder: state.selectedList.startsWith("crate:"),
         clientRevision: requestId,
         tracks: readyTracks.map((track) => ({
@@ -3766,7 +3772,7 @@ async function createSetPlan({ safetyRetry = false } = {}) {
       const bpm = Number(item.bpm);
       return !Number.isFinite(bpm) || bpm <= 0
         || (parsed.minBpm !== null && parsed.minBpm !== undefined && (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))
-        || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && bpm > parsed.maxBpm);
+        || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : bpm > parsed.maxBpm));
     });
     if (bpmViolations.length) throw new Error("The planner returned tracks outside your requested BPM limit. No set was created.");
     if (requestId !== state.setEdit.requestId || Number(payload.clientRevision) !== requestId || state.setPlan !== basePlan) return;
