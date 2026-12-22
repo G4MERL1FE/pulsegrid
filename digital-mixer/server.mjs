@@ -740,7 +740,7 @@ async function discoverTrackRecommendations(req, res) {
   radioUrl.searchParams.set("operator", "OR");
   radioUrl.searchParams.set("pop_begin", "0");
   radioUrl.searchParams.set("pop_end", "100");
-  radioUrl.searchParams.set("count", "40");
+  radioUrl.searchParams.set("count", "20");
 
   const radio = await listenBrainzJson(radioUrl);
   const recordings = Array.isArray(radio) ? radio : Array.isArray(radio?.recordings) ? radio.recordings : [];
