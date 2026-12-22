@@ -2662,9 +2662,9 @@ body.layout-resizing * {
 
 .setlist-header span {
   display: block;
-  color: #bac4c9;
+  color: #e3eaed;
   font-family: var(--font-display);
-  font-size: 9px;
+  font-size: 13px;
   font-weight: 750;
   letter-spacing: 0.09em;
 }
@@ -2674,9 +2674,9 @@ body.layout-resizing * {
   max-width: 170px;
   margin-top: 4px;
   overflow: hidden;
-  color: #5b686f;
+  color: #aab8bf;
   font-family: var(--font-mono);
-  font-size: 5px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.07em;
   text-overflow: ellipsis;
@@ -3601,10 +3601,10 @@ body.layout-resizing * {
   border-left: 2px solid var(--acid);
   background: rgba(10, 14, 16, 0.96);
   box-shadow: 0 9px 25px rgba(0, 0, 0, 0.45);
-  color: #acb7bc;
+  color: #e1e8eb;
   font-family: var(--font-mono);
-  font-size: 7px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.55;
   animation: toastIn 0.22s ease both;
 }
 
