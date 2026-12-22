@@ -785,6 +785,7 @@ async function createPlan(req, res) {
   const minBpm = Number.isFinite(Number(body.minBpm)) && body.minBpm !== null ? Number(body.minBpm) : null;
   const maxBpm = Number.isFinite(Number(body.maxBpm)) && body.maxBpm !== null ? Number(body.maxBpm) : null;
   const minBpmExclusive = Boolean(body.minBpmExclusive);
+  const maxBpmExclusive = Boolean(body.maxBpmExclusive);
   const bpmConstrained = minBpm !== null || maxBpm !== null;
   const bpmOf = (track) => Number(track.bpm);
   if (bpmConstrained) {
@@ -792,7 +793,7 @@ async function createPlan(req, res) {
       const bpm = bpmOf(track);
       return !Number.isFinite(bpm) || bpm <= 0
         || (minBpm !== null && (minBpmExclusive ? bpm <= minBpm : bpm < minBpm))
-        || (maxBpm !== null && bpm > maxBpm);
+        || (maxBpm !== null && (maxBpmExclusive ? bpm >= maxBpm : bpm > maxBpm));
     });
     if (body.preserveOrder || body.mode === "ordered-rebuild") {
       if (invalid.length) throw httpError(422, "Your ordered crate contains tracks without a usable BPM or outside the requested BPM limit. Adjust the crate or change the brief.");
@@ -801,7 +802,7 @@ async function createPlan(req, res) {
         const bpm = bpmOf(track);
         return Number.isFinite(bpm) && bpm > 0
           && (minBpm === null || (minBpmExclusive ? bpm > minBpm : bpm >= minBpm))
-          && (maxBpm === null || bpm <= maxBpm);
+          && (maxBpm === null || (maxBpmExclusive ? bpm < maxBpm : bpm <= maxBpm));
       });
       if (!normalized.length) throw httpError(422, "No analysed tracks meet the requested BPM limit. Analyse more tracks or widen the BPM range.");
     }
