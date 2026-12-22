@@ -3503,7 +3503,7 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
   const parsed = options.useCurrentBrief ? parseSetRequest() : state.setPlan?.parsed || parseSetRequest();
   const constraintViolations = tracks.filter((track) => {
     const bpm = Number(track.bpm);
-    if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || bpm > parsed.maxBpm))) return true;
+    if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : bpm > parsed.maxBpm))))) return true;
     if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => {
       const value = String(tag).toLowerCase();
       const wanted = genre.toLowerCase();
@@ -3538,7 +3538,7 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
         profile: parsed.profile,
         minBpm: parsed.minBpm,
         maxBpm: parsed.maxBpm,
-        minBpmExclusive: parsed.minBpmExclusive,
+        minBpmExclusive: parsed.minBpmExclusive,\n        maxBpmExclusive: parsed.maxBpmExclusive,\n        maxBpmExclusive: parsed.maxBpmExclusive,
         tracks: tracks.map((track) => ({
           id: track.id,
           title: track.title,
@@ -3593,13 +3593,16 @@ function parseSetRequest(text = state.setRequest) {
   const bpmRangeMatch = request.match(/\b(?:between\s*)?(\d{2,3})\s*(?:-|–|to)\s*(\d{2,3})\s*bpm\b|\bbetween\s*(\d{2,3})\s*and\s*(\d{2,3})\s*bpm\b/i);
   const exclusiveBpmMatch = request.match(/\b(?:over|above|faster\s+than|>)\s*(\d{2,3})\s*(?:bpm)?\b/i);
   const inclusiveBpmMatch = request.match(/\b(?:at\s+least|minimum|min\.?|from|at)\s*(\d{2,3})\s*bpm\b|\b(\d{2,3})\s*\+\s*bpm\b/i);
+  const exclusiveMaxBpmMatch = request.match(/\b(?:under|below|less\s+than|slower\s+than|<)\s*(\d{2,3})\s*(?:bpm)?\b/i);
+  const inclusiveMaxBpmMatch = request.match(/\b(?:at\s+most|no\s+more\s+than|up\s+to|maximum|max\.?)\s*(\d{2,3})\s*bpm\b/i);
   const bareBpmMatch = request.match(/\b(\d{2,3})\s*bpm\b/i);
   const rangeMin = bpmRangeMatch ? Number(bpmRangeMatch[1] || bpmRangeMatch[3]) : null;
   const rangeMax = bpmRangeMatch ? Number(bpmRangeMatch[2] || bpmRangeMatch[4]) : null;
   const bpmMatch = exclusiveBpmMatch || inclusiveBpmMatch || bareBpmMatch;
   const minBpm = rangeMin ?? (bpmMatch ? Number(bpmMatch[1] || bpmMatch[2]) : null);
-  const maxBpm = rangeMax;
+  const maxBpm = rangeMax ?? (exclusiveMaxBpmMatch ? Number(exclusiveMaxBpmMatch[1]) : inclusiveMaxBpmMatch ? Number(inclusiveMaxBpmMatch[1]) : null);
   const minBpmExclusive = Boolean(exclusiveBpmMatch) && !bpmRangeMatch;
+  const maxBpmExclusive = Boolean(exclusiveMaxBpmMatch) && !bpmRangeMatch;
   const durationMatch = request.match(/(\d{1,3})\s*(?:±\s*(\d{1,2})\s*)?(?:分钟|min(?:ute)?s?|m\b)/i);
   const targetMinutes = clamp(Number(durationMatch?.[1]) || 30, 5, 180);
   const toleranceMinutes = clamp(Number(durationMatch?.[2]) || 5, 1, 15);
@@ -3620,7 +3623,7 @@ function parseSetRequest(text = state.setRequest) {
     emotionalFinale,
     heavy,
     harmonicSafe,
-    summary: `${targetMinutes}±${toleranceMinutes}m / ${requestedGenres.join(", ") || (festival ? "festival cue moments" : "melodic-heavy")} / ${minBpm ? `${minBpmExclusive ? ">" : "≥"}${minBpm}${maxBpm ? `–${maxBpm}` : ""} BPM` : "any BPM"} / complete drops / ${harmonicSafe ? "harmonic safe" : "key flexible"}${emotionalFinale ? " / emotional finale" : ""}`,
+    summary: `${targetMinutes}±${toleranceMinutes}m / ${requestedGenres.join(", ") || (festival ? "festival cue moments" : "melodic-heavy")} / ${minBpm ? `${minBpmExclusive ? ">" : "≥"}${minBpm}${maxBpm ? `${maxBpmExclusive ? "<" : "–"}${maxBpm}` : ""} BPM` : "any BPM"} / complete drops / ${harmonicSafe ? "harmonic safe" : "key flexible"}${emotionalFinale ? " / emotional finale" : ""}`,
   };
 }
 
