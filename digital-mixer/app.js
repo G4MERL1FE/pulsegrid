@@ -3495,25 +3495,38 @@ function preserveUnchangedTransitionApprovals(previousPlan, nextPlan) {
 
 async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
   if (state.setAuto.active || state.setEdit.busy || !trackIds.length) return false;
-  const tracks = trackIds.map((id) => state.tracks.find((track) => track.id === id)).filter(Boolean);
+  let tracks = trackIds.map((id) => state.tracks.find((track) => track.id === id)).filter(Boolean);
   if (tracks.length !== trackIds.length || tracks.some((track) => !track.cueReady || !track.bassAnalysis)) {
     toast("Tracklist edit rejected", "Every replacement must finish structure analysis first.", "error");
     return false;
   }
   const parsed = options.useCurrentBrief ? parseSetRequest() : state.setPlan?.parsed || parseSetRequest();
-  const constraintViolations = tracks.filter((track) => {
+  const violatesBrief = (track) => {
     const bpm = Number(track.bpm);
-    if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || bpm > parsed.maxBpm))) return true;
+    if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : bpm > parsed.maxBpm)))) return true;
     if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => {
       const value = String(tag).toLowerCase();
       const wanted = genre.toLowerCase();
       return value === wanted || (wanted === "techno" && value.includes("techno"));
     }))) return true;
     return false;
-  });
-  if (constraintViolations.length) {
-    toast("Tracklist does not meet the brief", `${constraintViolations.length} selected tracks violate the requested genre or BPM limit. Correct the crate or change the brief before enabling AI DJ.`, "error");
-    return false;
+  };
+  if (options.filterConstraints) {
+    const originalCount = tracks.length;
+    tracks = tracks.filter((track) => !violatesBrief(track));
+    trackIds = tracks.map((track) => track.id);
+    const excluded = originalCount - tracks.length;
+    if (tracks.length < 2) {
+      toast("Not enough tracks match the brief", `Only ${tracks.length} analysed tracks remain after excluding ${excluded} that do not meet your BPM/genre limits. Widen the brief or analyse more suitable tracks.`, "error");
+      return false;
+    }
+    if (excluded) toast("Library filtered for your brief", `${tracks.length} suitable tracks retained; ${excluded} tracks outside your BPM/genre limits excluded.`);
+  } else {
+    const constraintViolations = tracks.filter(violatesBrief);
+    if (constraintViolations.length) {
+      toast("Tracklist does not meet the brief", `${constraintViolations.length} selected tracks violate the requested genre or BPM limit. Correct the crate or change the brief before enabling AI DJ.`, "error");
+      return false;
+    }
   }
   const basePlan = state.setPlan;
   const oldIds = planTrackIds(basePlan);
@@ -3539,6 +3552,7 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
         minBpm: parsed.minBpm,
         maxBpm: parsed.maxBpm,
         minBpmExclusive: parsed.minBpmExclusive,
+        maxBpmExclusive: parsed.maxBpmExclusive,
         tracks: tracks.map((track) => ({
           id: track.id,
           title: track.title,
@@ -3553,7 +3567,7 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
       const bpm = Number(item.bpm);
       return !Number.isFinite(bpm) || bpm <= 0
         || (parsed.minBpm !== null && parsed.minBpm !== undefined && (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))
-        || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && bpm > parsed.maxBpm);
+        || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : bpm > parsed.maxBpm));
     });
     if (bpmViolations.length) throw new Error("The planner returned tracks outside your requested BPM limit. No set was created.");
     if (requestId !== state.setEdit.requestId || Number(payload.clientRevision) !== requestId || state.setPlan !== basePlan) return false;
@@ -3593,13 +3607,16 @@ function parseSetRequest(text = state.setRequest) {
   const bpmRangeMatch = request.match(/\b(?:between\s*)?(\d{2,3})\s*(?:-|–|to)\s*(\d{2,3})\s*bpm\b|\bbetween\s*(\d{2,3})\s*and\s*(\d{2,3})\s*bpm\b/i);
   const exclusiveBpmMatch = request.match(/\b(?:over|above|faster\s+than|>)\s*(\d{2,3})\s*(?:bpm)?\b/i);
   const inclusiveBpmMatch = request.match(/\b(?:at\s+least|minimum|min\.?|from|at)\s*(\d{2,3})\s*bpm\b|\b(\d{2,3})\s*\+\s*bpm\b/i);
+  const exclusiveMaxBpmMatch = request.match(/\b(?:under|below|less\s+than|slower\s+than|<)\s*(\d{2,3})\s*(?:bpm)?\b/i);
+  const inclusiveMaxBpmMatch = request.match(/\b(?:at\s+most|no\s+more\s+than|up\s+to|maximum|max\.?)\s*(\d{2,3})\s*bpm\b/i);
   const bareBpmMatch = request.match(/\b(\d{2,3})\s*bpm\b/i);
   const rangeMin = bpmRangeMatch ? Number(bpmRangeMatch[1] || bpmRangeMatch[3]) : null;
   const rangeMax = bpmRangeMatch ? Number(bpmRangeMatch[2] || bpmRangeMatch[4]) : null;
-  const bpmMatch = exclusiveBpmMatch || inclusiveBpmMatch || bareBpmMatch;
+  const bpmMatch = exclusiveBpmMatch || inclusiveBpmMatch || ((!exclusiveMaxBpmMatch && !inclusiveMaxBpmMatch) ? bareBpmMatch : null);
   const minBpm = rangeMin ?? (bpmMatch ? Number(bpmMatch[1] || bpmMatch[2]) : null);
-  const maxBpm = rangeMax;
+  const maxBpm = rangeMax ?? (exclusiveMaxBpmMatch ? Number(exclusiveMaxBpmMatch[1]) : inclusiveMaxBpmMatch ? Number(inclusiveMaxBpmMatch[1]) : null);
   const minBpmExclusive = Boolean(exclusiveBpmMatch) && !bpmRangeMatch;
+  const maxBpmExclusive = Boolean(exclusiveMaxBpmMatch) && !bpmRangeMatch;
   const durationMatch = request.match(/(\d{1,3})\s*(?:±\s*(\d{1,2})\s*)?(?:分钟|min(?:ute)?s?|m\b)/i);
   const targetMinutes = clamp(Number(durationMatch?.[1]) || 30, 5, 180);
   const toleranceMinutes = clamp(Number(durationMatch?.[2]) || 5, 1, 15);
@@ -3615,12 +3632,13 @@ function parseSetRequest(text = state.setRequest) {
     minBpm,
     maxBpm,
     minBpmExclusive,
+    maxBpmExclusive,
     profile: festival ? "festival-cue-moments" : "melodic-heavy",
     festival,
     emotionalFinale,
     heavy,
     harmonicSafe,
-    summary: `${targetMinutes}±${toleranceMinutes}m / ${requestedGenres.join(", ") || (festival ? "festival cue moments" : "melodic-heavy")} / ${minBpm ? `${minBpmExclusive ? ">" : "≥"}${minBpm}${maxBpm ? `–${maxBpm}` : ""} BPM` : "any BPM"} / complete drops / ${harmonicSafe ? "harmonic safe" : "key flexible"}${emotionalFinale ? " / emotional finale" : ""}`,
+    summary: `${targetMinutes}±${toleranceMinutes}m / ${requestedGenres.join(", ") || (festival ? "festival cue moments" : "melodic-heavy")} / ${minBpm !== null ? `${minBpmExclusive ? ">" : "≥"}${minBpm}` : ""}${minBpm !== null && maxBpm !== null ? "–" : ""}${maxBpm !== null ? `${maxBpmExclusive ? "<" : "≤"}${maxBpm}` : ""}${minBpm === null && maxBpm === null ? "any BPM" : " BPM"} / complete drops / ${harmonicSafe ? "harmonic safe" : "key flexible"}${emotionalFinale ? " / emotional finale" : ""}`,
   };
 }
 
@@ -3694,7 +3712,7 @@ async function createSetPlan({ safetyRetry = false } = {}) {
     if (aiDjExcludedTrackIds.has(String(track.id))) return false;
     if (!track.cueReady || !track.bassAnalysis) return false;
     const bpm = Number(track.bpm);
-    if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || bpm > parsed.maxBpm))) return false;
+    if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : bpm > parsed.maxBpm)))) return false;
     if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => {
       const value = String(tag).toLowerCase();
       const wanted = genre.toLowerCase();
@@ -3747,6 +3765,10 @@ async function createSetPlan({ safetyRetry = false } = {}) {
         targetMinutes: parsed.targetMinutes,
         toleranceMinutes: parsed.toleranceMinutes,
         profile: parsed.profile,
+        minBpm: parsed.minBpm,
+        maxBpm: parsed.maxBpm,
+        minBpmExclusive: parsed.minBpmExclusive,
+        maxBpmExclusive: parsed.maxBpmExclusive,
         preserveOrder: state.selectedList.startsWith("crate:"),
         clientRevision: requestId,
         tracks: readyTracks.map((track) => ({
@@ -3763,7 +3785,7 @@ async function createSetPlan({ safetyRetry = false } = {}) {
       const bpm = Number(item.bpm);
       return !Number.isFinite(bpm) || bpm <= 0
         || (parsed.minBpm !== null && parsed.minBpm !== undefined && (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))
-        || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && bpm > parsed.maxBpm);
+        || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : bpm > parsed.maxBpm));
     });
     if (bpmViolations.length) throw new Error("The planner returned tracks outside your requested BPM limit. No set was created.");
     if (requestId !== state.setEdit.requestId || Number(payload.clientRevision) !== requestId || state.setPlan !== basePlan) return;
@@ -5533,7 +5555,7 @@ function setAiDjEnabled(enabled) {
   const eligibleTracks = visibleTracks.filter((track) => track.cueReady && track.bassAnalysis);
   if (eligibleTracks.length >= 2) {
     toast("AI DJ building from library", `${eligibleTracks.length} structure-ready tracks in the selected library view. Your set brief and genre/BPM limits will be applied.`);
-    void rebuildEditedSet(eligibleTracks.map((track) => track.id), "AI DJ library takeover", { useCurrentBrief: true });
+    void rebuildEditedSet(eligibleTracks.map((track) => track.id), "AI DJ library takeover", { useCurrentBrief: true, filterConstraints: true });
     return;
   }
   openCreateWorkspace(true);

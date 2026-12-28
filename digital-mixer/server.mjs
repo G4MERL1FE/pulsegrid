@@ -729,18 +729,25 @@ async function listenBrainzJson(url) {
 
 async function discoverTrackRecommendations(req, res) {
   const body = JSON.parse((await collectBody(req)).toString("utf8") || "{}");
-  const tags = [...new Set((Array.isArray(body.tags) ? body.tags : [])
+  const suppliedTags = [...new Set((Array.isArray(body.tags) ? body.tags : [])
     .map((tag) => String(tag || "").trim().slice(0, 48))
     .filter(Boolean)
     .map((tag) => tag.toLocaleLowerCase()))].slice(0, 3);
-  if (!tags.length) throw httpError(400, "Enter one to three genres or styles first.");
+  if (!suppliedTags.length) throw httpError(400, "Enter one to three genres or styles first.");
+  // ListenBrainz tag radio treats each tag as an independent OR term. Split
+  // descriptive multi-word styles (for example "techno peak time") into
+  // useful component tags as well as retaining the complete phrase.
+  const tags = [...new Set(suppliedTags.flatMap((tag) => {
+    const words = tag.split(/\s+/).filter((word) => word.length > 2);
+    return words.length > 1 ? [tag, ...words] : [tag];
+  }))].slice(0, 8);
 
   const radioUrl = new URL("https://api.listenbrainz.org/1/lb-radio/tags");
   tags.forEach((tag) => radioUrl.searchParams.append("tag", tag));
   radioUrl.searchParams.set("operator", "OR");
   radioUrl.searchParams.set("pop_begin", "0");
   radioUrl.searchParams.set("pop_end", "100");
-  radioUrl.searchParams.set("count", "40");
+  radioUrl.searchParams.set("count", "20");
 
   const radio = await listenBrainzJson(radioUrl);
   const recordings = Array.isArray(radio) ? radio : Array.isArray(radio?.recordings) ? radio.recordings : [];
@@ -785,6 +792,7 @@ async function createPlan(req, res) {
   const minBpm = Number.isFinite(Number(body.minBpm)) && body.minBpm !== null ? Number(body.minBpm) : null;
   const maxBpm = Number.isFinite(Number(body.maxBpm)) && body.maxBpm !== null ? Number(body.maxBpm) : null;
   const minBpmExclusive = Boolean(body.minBpmExclusive);
+  const maxBpmExclusive = Boolean(body.maxBpmExclusive);
   const bpmConstrained = minBpm !== null || maxBpm !== null;
   const bpmOf = (track) => Number(track.bpm);
   if (bpmConstrained) {
@@ -792,7 +800,7 @@ async function createPlan(req, res) {
       const bpm = bpmOf(track);
       return !Number.isFinite(bpm) || bpm <= 0
         || (minBpm !== null && (minBpmExclusive ? bpm <= minBpm : bpm < minBpm))
-        || (maxBpm !== null && bpm > maxBpm);
+        || (maxBpm !== null && (maxBpmExclusive ? bpm >= maxBpm : bpm > maxBpm));
     });
     if (body.preserveOrder || body.mode === "ordered-rebuild") {
       if (invalid.length) throw httpError(422, "Your ordered crate contains tracks without a usable BPM or outside the requested BPM limit. Adjust the crate or change the brief.");
@@ -801,7 +809,7 @@ async function createPlan(req, res) {
         const bpm = bpmOf(track);
         return Number.isFinite(bpm) && bpm > 0
           && (minBpm === null || (minBpmExclusive ? bpm > minBpm : bpm >= minBpm))
-          && (maxBpm === null || bpm <= maxBpm);
+          && (maxBpm === null || (maxBpmExclusive ? bpm < maxBpm : bpm <= maxBpm));
       });
       if (!normalized.length) throw httpError(422, "No analysed tracks meet the requested BPM limit. Analyse more tracks or widen the BPM range.");
     }
