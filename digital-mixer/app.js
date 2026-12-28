@@ -3495,13 +3495,13 @@ function preserveUnchangedTransitionApprovals(previousPlan, nextPlan) {
 
 async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
   if (state.setAuto.active || state.setEdit.busy || !trackIds.length) return false;
-  const tracks = trackIds.map((id) => state.tracks.find((track) => track.id === id)).filter(Boolean);
+  let tracks = trackIds.map((id) => state.tracks.find((track) => track.id === id)).filter(Boolean);
   if (tracks.length !== trackIds.length || tracks.some((track) => !track.cueReady || !track.bassAnalysis)) {
     toast("Tracklist edit rejected", "Every replacement must finish structure analysis first.", "error");
     return false;
   }
   const parsed = options.useCurrentBrief ? parseSetRequest() : state.setPlan?.parsed || parseSetRequest();
-  const constraintViolations = tracks.filter((track) => {
+  const violatesBrief = (track) => {
     const bpm = Number(track.bpm);
     if ((parsed.minBpm !== null && parsed.minBpm !== undefined && (!Number.isFinite(bpm) || (parsed.minBpmExclusive ? bpm <= parsed.minBpm : bpm < parsed.minBpm))) || (parsed.maxBpm !== null && parsed.maxBpm !== undefined && (!Number.isFinite(bpm) || (parsed.maxBpmExclusive ? bpm >= parsed.maxBpm : bpm > parsed.maxBpm)))) return true;
     if (parsed.requestedGenres.length && !parsed.requestedGenres.some((genre) => (track.genres || []).some((tag) => {
@@ -3510,10 +3510,23 @@ async function rebuildEditedSet(trackIds, actionLabel, options = {}) {
       return value === wanted || (wanted === "techno" && value.includes("techno"));
     }))) return true;
     return false;
-  });
-  if (constraintViolations.length) {
-    toast("Tracklist does not meet the brief", `${constraintViolations.length} selected tracks violate the requested genre or BPM limit. Correct the crate or change the brief before enabling AI DJ.`, "error");
-    return false;
+  };
+  if (options.filterConstraints) {
+    const originalCount = tracks.length;
+    tracks = tracks.filter((track) => !violatesBrief(track));
+    trackIds = tracks.map((track) => track.id);
+    const excluded = originalCount - tracks.length;
+    if (tracks.length < 2) {
+      toast("Not enough tracks match the brief", `Only ${tracks.length} analysed tracks remain after excluding ${excluded} that do not meet your BPM/genre limits. Widen the brief or analyse more suitable tracks.`, "error");
+      return false;
+    }
+    if (excluded) toast("Library filtered for your brief", `${tracks.length} suitable tracks retained; ${excluded} tracks outside your BPM/genre limits excluded.`);
+  } else {
+    const constraintViolations = tracks.filter(violatesBrief);
+    if (constraintViolations.length) {
+      toast("Tracklist does not meet the brief", `${constraintViolations.length} selected tracks violate the requested genre or BPM limit. Correct the crate or change the brief before enabling AI DJ.`, "error");
+      return false;
+    }
   }
   const basePlan = state.setPlan;
   const oldIds = planTrackIds(basePlan);
@@ -5542,7 +5555,7 @@ function setAiDjEnabled(enabled) {
   const eligibleTracks = visibleTracks.filter((track) => track.cueReady && track.bassAnalysis);
   if (eligibleTracks.length >= 2) {
     toast("AI DJ building from library", `${eligibleTracks.length} structure-ready tracks in the selected library view. Your set brief and genre/BPM limits will be applied.`);
-    void rebuildEditedSet(eligibleTracks.map((track) => track.id), "AI DJ library takeover", { useCurrentBrief: true });
+    void rebuildEditedSet(eligibleTracks.map((track) => track.id), "AI DJ library takeover", { useCurrentBrief: true, filterConstraints: true });
     return;
   }
   openCreateWorkspace(true);
