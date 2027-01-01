@@ -5,6 +5,7 @@ import { basename, delimiter, extname, isAbsolute, join, normalize, resolve, sep
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { normalizeLiveTakeoverAudit, transitionDurationProfile } from "./transition-policy.mjs";
+import { allowedLocalHost, allowedLocalOrigin, matchesBootToken, sessionCookie } from "./security-policy.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const APP_ROOT = resolve(import.meta.dirname);
@@ -14,6 +15,7 @@ const LIBRARY_ROOT = join(DATA_ROOT, "library");
 const LIBRARY_INDEX_PATH = join(DATA_ROOT, "library.json");
 const LIBRARY_STATE_PATH = join(DATA_ROOT, "library-state.json");
 const SESSION_TOKEN = String(process.env.PULSEGRID_SESSION_TOKEN || "");
+let pendingBootToken = String(process.env.PULSEGRID_BOOT_TOKEN || "");
 const SESSION_COOKIE_NAME = "phaseshift_session";
 const DESKTOP_MODE = process.env.PHASESHIFT_DESKTOP === "1";
 const MAKER = join(ROOT, "skills", "bass-set-maker", "scripts", "bass_set_maker.py");
@@ -1058,14 +1060,15 @@ async function serveStatic(req, res, url) {
       createReadStream(file, { start, end }).pipe(res);
       return;
     }
+    const bootCandidate = url.searchParams.get("boot") || "";
+    const issueSession = Boolean(SESSION_TOKEN && extension === ".html" && pendingBootToken && matchesBootToken(bootCandidate, pendingBootToken));
+    if (issueSession) pendingBootToken = "";
     res.writeHead(200, {
       "content-type": contentType,
       "content-length": fileInfo.size,
       ...(SEEKABLE_AUDIO_EXTENSIONS.has(extension) ? { "accept-ranges": "bytes" } : {}),
       "cache-control": "no-cache",
-      ...(SESSION_TOKEN && extension === ".html" ? {
-        "set-cookie": `${SESSION_COOKIE_NAME}=${SESSION_TOKEN}; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400`,
-      } : {}),
+      ...(issueSession ? { "set-cookie": sessionCookie(SESSION_TOKEN) } : {}),
     });
     createReadStream(file).pipe(res);
   } catch {
@@ -1074,19 +1077,13 @@ async function serveStatic(req, res, url) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
   try {
+    const actualPort = server.address()?.port || PORT;
+    if (!allowedLocalHost(req.headers.host, actualPort)) { json(res, 421, { ok: false, error: "Invalid local Host header." }); return; }
+    const url = new URL(req.url, "http://127.0.0.1:" + actualPort);
     if (url.pathname.startsWith("/api/")) {
-      if (!hasSessionCookie(req)) {
-        json(res, 401, { ok: false, error: "Local app session expired. Reload PHASESHIFT and try again." });
-        return;
-      }
-      const origin = String(req.headers.origin || "");
-      const actualPort = server.address()?.port || PORT;
-      if (origin && origin !== `http://${HOST}:${actualPort}`) {
-        json(res, 403, { ok: false, error: "Cross-origin local API request blocked." });
-        return;
-      }
+      if (!hasSessionCookie(req)) { json(res, 401, { ok: false, error: "Local app session expired. Reload PHASESHIFT and try again." }); return; }
+      if (!allowedLocalOrigin(req.headers.origin, actualPort)) { json(res, 403, { ok: false, error: "Cross-origin local API request blocked." }); return; }
     }
     if (req.method === "GET" && url.pathname === "/api/health") {
       json(res, 200, await health());
